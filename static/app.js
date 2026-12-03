@@ -23,7 +23,8 @@ const resources = {
     icon: "♙",
     id: "id_usuario",
     primary: "nome_usuario",
-    columns: ["nome_usuario", "email_usuario", "perfil_id", "turma_id"],
+    columns: ["nome_usuario", "email_usuario", "perfil_id", "turma_id", "criado_em"],
+    dateField: "criado_em",
     fields: [
       { name: "nome_usuario", label: "Nome completo", required: true, maxLength: 100 },
       { name: "email_usuario", label: "E-mail", type: "email", required: true, maxLength: 100 },
@@ -40,7 +41,24 @@ const resources = {
     id: "id",
     primary: "acao",
     columns: ["id", "usuario_id", "acao", "endereco_ip", "criado_em"],
-    fields: [],
+    dateField: "criado_em",
+    fields: [
+      { name: "usuario_id", label: "Usuário", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario" },
+    ],
+    readonly: true,
+  },
+  tentativas_login: {
+    title: "Tentativas de acesso",
+    singular: "tentativa de acesso",
+    description: "Auditoria de acessos válidos, falhos e bloqueados.",
+    icon: "◷",
+    id: "id",
+    primary: "criado_em",
+    columns: ["usuario_id", "endereco_ip", "sucesso", "criado_em"],
+    fields: [
+      { name: "usuario_id", label: "Usuário", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", nullable: true },
+    ],
+    dateField: "criado_em",
     readonly: true,
   },
   setores: {
@@ -64,6 +82,7 @@ const resources = {
     id: "id_maquina",
     primary: "tag_maquina",
     columns: ["tag_maquina", "nome_maquina", "setor_id", "status_vivo"],
+    dateField: "ultima_manutencao",
     fields: [
       { name: "tag_maquina", label: "TAG", required: true, maxLength: 20 },
       { name: "nome_maquina", label: "Nome da máquina", required: true, maxLength: 100 },
@@ -96,6 +115,7 @@ const resources = {
     id: "id_alerta",
     primary: "mensagem_alerta",
     columns: ["item_id", "mensagem_alerta", "status", "criado_em"],
+    dateField: "criado_em",
     fields: [
       { name: "item_id", label: "Item", ref: "itens_almoxarifado", refValue: "id_ferramenta", refLabel: "nome_ferramenta", required: true },
       { name: "mensagem_alerta", label: "Mensagem", required: true, maxLength: 255 },
@@ -110,6 +130,7 @@ const resources = {
     id: "id_quebra",
     primary: "descricao_quebra",
     columns: ["item_id", "usuario_id", "descricao_quebra", "foto_url", "criado_em"],
+    dateField: "criado_em",
     fields: [
       { name: "item_id", label: "Item", ref: "itens_almoxarifado", refValue: "id_ferramenta", refLabel: "nome_ferramenta", required: true },
       { name: "usuario_id", label: "Usuário", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", owner: true },
@@ -125,6 +146,7 @@ const resources = {
     id: "id_ss",
     primary: "descricao_problema",
     columns: ["maquina_id", "descricao_problema", "prioridade_ss", "status", "criado_em"],
+    dateField: "criado_em",
     fields: [
       { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", required: true },
       { name: "solicitante_id", label: "Solicitante", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", owner: true },
@@ -144,6 +166,7 @@ const resources = {
     id: "id_os",
     primary: "descricao_execucao",
     columns: ["solicitacao_id", "maquina_id", "criticidade_os", "data_execucao", "quantidade_pessoas"],
+    dateField: "data_execucao",
     fields: [
       { name: "solicitacao_id", label: "Solicitação", ref: "solicitacoes_servico", refValue: "id_ss", refLabel: "descricao_problema", required: true },
       { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", required: true },
@@ -166,6 +189,7 @@ const resources = {
     id: "id_solicitacao",
     primary: "especificacao_tecnica",
     columns: ["especificacao_tecnica", "quantidade_solicitacao", "status", "criado_em"],
+    dateField: "criado_em",
     fields: [
       { name: "solicitante_id", label: "Solicitante", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", owner: true },
       { name: "professor_responsavel_id", label: "Professor responsável", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", required: true },
@@ -190,6 +214,7 @@ const resources = {
     id: "id_calendario",
     primary: "titulo_calendario",
     columns: ["titulo_calendario", "maquina_id", "frequencia_calendario", "data_proxima_execucao", "status"],
+    dateField: "data_proxima_execucao",
     fields: [
       { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", required: true },
       { name: "turma_id", label: "Turma", ref: "turmas", refValue: "id_turma", refLabel: "codigo_turma", nullable: true },
@@ -239,6 +264,7 @@ let currentUser = null;
 let currentResource = null;
 let currentOffset = 0;
 let currentQuery = "";
+let currentFilters = {};
 let authMode = "login";
 let searchTimer = null;
 
@@ -429,7 +455,9 @@ document.querySelector("#bootstrap-toggle").addEventListener("click", () => {
 
 function canRead(resourceKey) {
   if (resourceKey === "usuarios") return ["coordenador", "gestor"].includes(currentUser?.perfil);
-  if (resourceKey === "logs_auditoria") return ["coordenador", "gestor"].includes(currentUser?.perfil);
+  if (resourceKey === "logs_auditoria" || resourceKey === "tentativas_login") {
+    return ["coordenador", "gestor"].includes(currentUser?.perfil);
+  }
   return true;
 }
 
@@ -462,7 +490,7 @@ function buildNavigation() {
     },
     {
       title: "ADMINISTRAÇÃO",
-      items: visible.filter((key) => ["usuarios", "turmas", "perfis", "logs_auditoria"].includes(key))
+      items: visible.filter((key) => ["usuarios", "turmas", "perfis", "logs_auditoria", "tentativas_login"].includes(key))
         .map((key) => ({ key, title: resources[key].title, icon: resources[key].icon })),
     },
   ];
@@ -532,15 +560,21 @@ function badgeClass(value) {
   return "badge-neutral";
 }
 
-function renderCell(value, name) {
-  const formatted = formatValue(value, name);
-  if (name === "status" || name === "status_vivo" || name === "prioridade_ss" || name === "criticidade_os") {
-    return `<span class="badge ${badgeClass(value)}">${escapeHtml(formatted)}</span>`;
+function renderCell(value, name, relationshipLabels = {}) {
+  let formattedValue = value;
+  if (relationshipLabels[name] && value !== null && value !== undefined) {
+    formattedValue = relationshipLabels[name][String(value)] ?? `#${value}`;
+  } else if (name === "sucesso" && typeof value === "boolean") {
+    formattedValue = value ? "Sim" : "Não";
+  }
+  const formatted = formatValue(formattedValue, name);
+  if (name === "status" || name === "status_vivo" || name === "prioridade_ss" || name === "criticidade_os" || name === "sucesso") {
+    return `<span class="badge ${badgeClass(formattedValue)}">${escapeHtml(formatted)}</span>`;
   }
   return escapeHtml(formatted);
 }
 
-function makeTable(rows, config, actions = false) {
+function makeTable(rows, config, actions = false, relationshipLabels = {}) {
   const columns = config.columns || [];
   if (!rows.length) {
     return `<div class="empty-state">Nenhum registro encontrado.</div>`;
@@ -552,7 +586,7 @@ function makeTable(rows, config, actions = false) {
         <tbody>
           ${rows.map((row) => `
             <tr>
-              ${columns.map((name) => `<td class="${name === config.primary ? "cell-primary" : ""}">${renderCell(row[name], name)}</td>`).join("")}
+              ${columns.map((name) => `<td class="${name === config.primary ? "cell-primary" : ""}">${renderCell(row[name], name, relationshipLabels)}</td>`).join("")}
               ${actions ? `<td><div class="row-actions">
                 ${canWrite(currentResource, "update") ? `<button class="row-action" type="button" data-row-action="edit" data-id="${escapeHtml(row[config.id])}">Editar</button>` : `<button class="row-action" type="button" data-row-action="view" data-id="${escapeHtml(row[config.id])}">Ver</button>`}
                 ${canWrite(currentResource, "delete") ? `<button class="row-action danger" type="button" data-row-action="delete" data-id="${escapeHtml(row[config.id])}">Excluir</button>` : ""}
@@ -626,7 +660,13 @@ async function showDashboard() {
     renderRequestChart(requests.items);
     renderMachineStatus(machines.items);
     const recent = [...requests.items].sort((a, b) => b.id_ss - a.id_ss).slice(0, 5);
-    document.querySelector("#recent-requests").innerHTML = makeTable(recent, resources.solicitacoes_servico);
+    const labels = await loadRelationshipLabels(resources.solicitacoes_servico);
+    document.querySelector("#recent-requests").innerHTML = makeTable(
+      recent,
+      resources.solicitacoes_servico,
+      false,
+      labels,
+    );
   } catch (error) {
     pageContent.insertAdjacentHTML("beforeend", `<div class="toast error">${escapeHtml(error.message)}</div>`);
   }
@@ -654,10 +694,59 @@ function renderMachineStatus(machines) {
   }).join("");
 }
 
-async function getCollection(resource, offset = 0, query = "", limit = PAGE_SIZE) {
+async function getCollection(resource, offset = 0, query = "", limit = PAGE_SIZE, filters = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (query.trim()) params.set("q", query.trim());
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) params.set(name, value);
+  }
   return request(`/${resource}?${params.toString()}`);
+}
+
+async function getAllCollection(resource) {
+  const items = [];
+  let offset = 0;
+  let total = 0;
+  do {
+    const result = await getCollection(resource, offset, "", 100);
+    items.push(...result.items);
+    total = result.total;
+    if (!result.items.length && offset < total) {
+      throw new Error(`Não foi possível carregar todos os registros de ${resource}.`);
+    }
+    offset += result.items.length;
+  } while (offset < total && offset > 0);
+  return items;
+}
+
+async function loadRelationshipLabels(config) {
+  const relationshipFields = (config.fields || []).filter(
+    (field) => field.ref && config.columns.includes(field.name),
+  );
+  const resourceNames = [...new Set(relationshipFields.map((field) => field.ref))];
+  const collections = new Map();
+  await Promise.all(resourceNames.map(async (resource) => {
+    if (!canRead(resource)) {
+      if (resource === "usuarios" && currentUser) {
+        collections.set(resource, [currentUser]);
+      }
+      return;
+    }
+    try {
+      collections.set(resource, await getAllCollection(resource));
+    } catch (error) {
+      if (error.status !== 403) throw error;
+    }
+  }));
+  const labels = {};
+  for (const field of relationshipFields) {
+    const items = collections.get(field.ref) || [];
+    labels[field.name] = Object.fromEntries(items.map((item) => [
+      String(item[field.refValue]),
+      String(item[field.refLabel] ?? item[field.refValue]),
+    ]));
+  }
+  return labels;
 }
 
 function navigate(key) {
@@ -669,6 +758,7 @@ function navigate(key) {
   currentResource = key;
   currentOffset = 0;
   currentQuery = "";
+  currentFilters = {};
   renderResource();
 }
 
@@ -690,6 +780,39 @@ async function renderResource() {
   if (!config) return;
   updateNavigation(key);
   const allowCreate = canWrite(key, "create");
+  const statusField = config.fields.find((field) => ["status", "status_vivo"].includes(field.name));
+  const dateLabels = {
+    criado_em: "Data de criação",
+    ultima_manutencao: "Data da última manutenção",
+    data_execucao: "Data de execução",
+    data_proxima_execucao: "Data próxima da execução",
+  };
+  const filterControls = [
+    statusField?.options ? `
+      <label class="filter-field">
+        <span>Status</span>
+        <select id="status-filter" class="select">
+          <option value="">Todos</option>
+          ${statusField.options.map((option) => `<option value="${escapeHtml(option)}" ${currentFilters.status === option ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}
+        </select>
+      </label>` : "",
+    key === "usuarios" ? `
+      <label class="filter-field">
+        <span>Perfil</span>
+        <select id="profile-filter" class="select">
+          <option value="">Todos os perfis</option>
+        </select>
+      </label>` : "",
+    config.dateField ? `
+      <label class="filter-field">
+        <span>${escapeHtml(dateLabels[config.dateField] || "Data")}: de</span>
+        <input id="date-from-filter" class="input" type="date" value="${escapeHtml(currentFilters.date_from || "")}">
+      </label>
+      <label class="filter-field">
+        <span>até</span>
+        <input id="date-to-filter" class="input" type="date" value="${escapeHtml(currentFilters.date_to || "")}">
+      </label>` : "",
+  ].filter(Boolean).join("");
   pageContent.innerHTML = `
     <div class="page-heading">
       <div><span class="eyebrow">GESTÃO DE DADOS</span><h1>${escapeHtml(config.title)}</h1><p>${escapeHtml(config.description)}</p></div>
@@ -698,6 +821,7 @@ async function renderResource() {
         ${allowCreate ? `<button class="button button-primary" type="button" data-action="create"><span>＋</span> ${escapeHtml(newRecordLabel(key))}</button>` : ""}
       </div>
     </div>
+    ${filterControls ? `<div class="filter-toolbar">${filterControls}</div>` : ""}
     <section class="table-panel">
       <div id="resource-table"><div class="loading-state"><span class="spinner"></span>Carregando registros...</div></div>
       <div id="resource-pagination"></div>
@@ -709,6 +833,31 @@ async function renderResource() {
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => loadResourceRows(), 280);
   });
+  const updateFilters = () => {
+    currentFilters = {
+      status: pageContent.querySelector("#status-filter")?.value || "",
+      profile_id: pageContent.querySelector("#profile-filter")?.value || "",
+      date_from: pageContent.querySelector("#date-from-filter")?.value || "",
+      date_to: pageContent.querySelector("#date-to-filter")?.value || "",
+    };
+    currentOffset = 0;
+    loadResourceRows();
+  };
+  pageContent.querySelectorAll("#status-filter, #profile-filter, #date-from-filter, #date-to-filter")
+    .forEach((input) => input.addEventListener("change", updateFilters));
+  if (key === "usuarios") {
+    try {
+      const profiles = await getAllCollection("perfis");
+      const profileSelect = pageContent.querySelector("#profile-filter");
+      if (profileSelect) {
+        profileSelect.innerHTML = `<option value="">Todos os perfis</option>${profiles.map((profile) => `
+          <option value="${escapeHtml(profile.id_perfil)}" ${String(currentFilters.profile_id) === String(profile.id_perfil) ? "selected" : ""}>${escapeHtml(profile.nome_perfil)}</option>
+        `).join("")}`;
+      }
+    } catch (error) {
+      showToast(`Não foi possível carregar os perfis: ${error.message}`, true);
+    }
+  }
   pageContent.querySelector("[data-action='create']")?.addEventListener("click", () => openRecordForm("create"));
   await loadResourceRows();
 }
@@ -721,9 +870,17 @@ async function loadResourceRows() {
   if (!table) return;
   table.innerHTML = `<div class="loading-state"><span class="spinner"></span>Carregando registros...</div>`;
   try {
-    const result = await getCollection(key, currentOffset, currentQuery);
+    const [result, relationshipLabels] = await Promise.all([
+      getCollection(key, currentOffset, currentQuery, PAGE_SIZE, currentFilters),
+      loadRelationshipLabels(config),
+    ]);
     if (key !== currentResource || !document.querySelector("#resource-table")) return;
-    table.innerHTML = makeTable(result.items, config, canWrite(key, "update") || canWrite(key, "delete"));
+    table.innerHTML = makeTable(
+      result.items,
+      config,
+      canWrite(key, "update") || canWrite(key, "delete"),
+      relationshipLabels,
+    );
     const from = result.total ? currentOffset + 1 : 0;
     const to = Math.min(currentOffset + result.items.length, result.total);
     document.querySelector("#resource-pagination").innerHTML = `
@@ -769,7 +926,9 @@ async function handleRowAction(action, id) {
     if (action === "edit" && !canWrite(key, "update")) return;
     try {
       const record = await request(`/${key}/${encodeURIComponent(id)}`);
-      if (action === "view") showRecordDetails(record, config);
+      if (action === "view") {
+        showRecordDetails(record, config, await loadRelationshipLabels(config));
+      }
       else openRecordForm("edit", record);
     } catch (error) {
       showToast(error.message, true);
@@ -886,7 +1045,7 @@ async function openRecordForm(mode, record = null) {
   });
 }
 
-function showRecordDetails(record, config) {
+function showRecordDetails(record, config, relationshipLabels = {}) {
   const root = document.querySelector("#modal-root");
   const entries = Object.entries(record);
   root.innerHTML = `
@@ -894,7 +1053,14 @@ function showRecordDetails(record, config) {
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <header class="modal-header"><div><span class="eyebrow">DETALHES</span><h2 id="modal-title">${escapeHtml(config.singular)}</h2></div><button class="icon-button" type="button" data-close-modal aria-label="Fechar">×</button></header>
         <div class="modal-form"><div class="form-grid">
-          ${entries.map(([key, value]) => `<div class="field"><span class="field-label">${escapeHtml(fieldLabel(config, key))}</span><span class="input">${escapeHtml(formatValue(value, key))}</span></div>`).join("")}
+          ${entries.map(([key, value]) => {
+            const relatedValue = relationshipLabels[key] && value !== null && value !== undefined
+              ? relationshipLabels[key][String(value)] ?? `#${value}`
+              : key === "sucesso" && typeof value === "boolean"
+                ? value ? "Sim" : "Não"
+                : value;
+            return `<div class="field"><span class="field-label">${escapeHtml(fieldLabel(config, key))}</span><span class="input">${escapeHtml(formatValue(relatedValue, key))}</span></div>`;
+          }).join("")}
         </div><div class="modal-actions"><button class="button button-secondary" type="button" data-close-modal>Fechar</button></div></div>
       </section>
     </div>`;

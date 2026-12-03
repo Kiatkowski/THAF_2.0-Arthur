@@ -1,0 +1,1 @@
+"""THAF API application package."""
