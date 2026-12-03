@@ -14,6 +14,36 @@ from backup_db import create_backup
 logger = logging.getLogger("thaf.backup_scheduler")
 
 
+def upload_backup_to_s3(backup: Path) -> bool:
+    bucket = os.getenv("BACKUP_S3_BUCKET", "").strip()
+    if not bucket:
+        return False
+    endpoint = os.getenv("BACKUP_S3_ENDPOINT_URL", "").strip() or None
+    if endpoint and not endpoint.startswith("https://"):
+        raise ValueError("O endpoint S3 precisa usar HTTPS.")
+
+    import boto3
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    prefix = os.getenv("BACKUP_S3_PREFIX", "thaf").strip("/")
+    key = f"{prefix}/{backup.name}" if prefix else backup.name
+    try:
+        client = boto3.client(
+            "s3",
+            endpoint_url=endpoint,
+            region_name=os.getenv("BACKUP_S3_REGION") or None,
+        )
+        client.upload_file(
+            str(backup),
+            bucket,
+            key,
+            ExtraArgs={"ServerSideEncryption": "AES256"},
+        )
+    except (BotoCoreError, ClientError) as error:
+        raise RuntimeError(f"Falha ao enviar backup criptografado ao S3: {error}") from error
+    return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Executa e verifica backups do THAF em intervalos regulares."
@@ -60,6 +90,17 @@ def main() -> None:
             logger.exception("Falha ao criar ou verificar o backup.")
         else:
             logger.info("Backup criado e verificado: %s", backup)
+            try:
+                if upload_backup_to_s3(backup):
+                    logger.info("Backup enviado ao bucket S3 configurado.")
+                else:
+                    logger.info(
+                        "Upload externo não configurado; backup mantido no volume local."
+                    )
+            except (OSError, RuntimeError, ValueError):
+                logger.exception(
+                    "Falha no upload externo; backup verificado permanece no volume local."
+                )
         time.sleep(interval_seconds)
 
 

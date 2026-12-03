@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import inspect, select
@@ -8,6 +8,7 @@ from init_db import initialize_database
 from models import (
     AlertaEstoque,
     CalendarioPreventivo,
+    EmailMfaChallenge,
     ItemAlmoxarifado,
     Maquina,
     Perfil,
@@ -17,6 +18,7 @@ from models import (
 )
 from tests.conftest import clear_database
 from thaf_api.application import validate_production_configuration
+import thaf_api.auth as auth_module
 
 
 def create_coordinator(client):
@@ -196,6 +198,8 @@ def test_production_configuration_requires_secure_explicit_settings(monkeypatch)
         f"postgresql+psycopg://user:{'p' * 32}@db/thaf",
     )
     monkeypatch.setenv("ALLOWED_HOSTS", "thaf.example.com")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_FROM", "thaf@example.com")
     monkeypatch.delenv("CORS_ORIGINS", raising=False)
 
     with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
@@ -265,6 +269,119 @@ def test_student_dashboard_only_counts_their_own_requests(client):
     assert summary["machine_count"] == 1
     assert summary["request_count"] == 0
     assert summary["recent_requests"] == []
+
+
+def test_production_admin_login_requires_single_use_email_code(client, monkeypatch):
+    create_coordinator(client)
+    monkeypatch.setenv("APP_ENV", "production")
+    sent_codes = []
+    monkeypatch.setattr(
+        auth_module,
+        "send_login_code",
+        lambda recipient, code: sent_codes.append((recipient, code)),
+    )
+
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "coordenadora@example.com",
+            "senha": "senha-segura-de-teste",
+        },
+    )
+    assert login_response.status_code == 200
+    challenge = login_response.json()
+    assert challenge["mfa_required"] is True
+    assert "access_token" not in challenge
+    assert sent_codes[0][0] == "coordenadora@example.com"
+
+    with SessionLocal() as session:
+        stored_challenge = session.get(EmailMfaChallenge, challenge["challenge_id"])
+        stored_challenge.criado_em = datetime.now(timezone.utc).replace(
+            tzinfo=None
+        ) - timedelta(minutes=2)
+        session.commit()
+
+    resend_response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "coordenadora@example.com",
+            "senha": "senha-segura-de-teste",
+        },
+    )
+    assert resend_response.status_code == 200
+    resent_challenge = resend_response.json()
+
+    old_code_response = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"challenge_id": challenge["challenge_id"], "code": sent_codes[0][1]},
+    )
+    assert old_code_response.status_code == 401
+
+    verify_response = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={
+            "challenge_id": resent_challenge["challenge_id"],
+            "code": sent_codes[1][1],
+        },
+    )
+    assert verify_response.status_code == 200
+    assert verify_response.json()["access_token"]
+    repeated_response = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={
+            "challenge_id": resent_challenge["challenge_id"],
+            "code": sent_codes[1][1],
+        },
+    )
+    assert repeated_response.status_code == 401
+
+
+def test_production_bootstrap_also_requires_email_mfa(client, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    sent_codes = []
+    monkeypatch.setattr(
+        auth_module,
+        "send_login_code",
+        lambda recipient, code: sent_codes.append((recipient, code)),
+    )
+
+    response = client.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "token": "tests-bootstrap-token",
+            "nome_usuario": "Coordenadora Inicial",
+            "email_usuario": "inicial@example.com",
+            "senha": "senha-segura-de-teste",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["mfa_required"] is True
+    assert "access_token" not in response.json()
+    assert sent_codes[0][0] == "inicial@example.com"
+
+
+def test_public_registration_is_limited_per_ip(client):
+    for index in range(20):
+        response = client.post(
+            "/api/v1/auth/register",
+            json={
+                "nome_usuario": f"Aluno {index}",
+                "email_usuario": f"aluno-{index}@example.com",
+                "senha": "senha-segura-de-teste",
+            },
+        )
+        assert response.status_code == 201
+
+    limited = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nome_usuario": "Aluno extra",
+            "email_usuario": "aluno-extra@example.com",
+            "senha": "senha-segura-de-teste",
+        },
+    )
+    assert limited.status_code == 429
+    assert 1 <= int(limited.headers["Retry-After"]) <= 3600
 
 
 def test_login_failures_are_audited_and_rate_limited(client):

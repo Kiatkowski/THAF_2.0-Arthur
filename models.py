@@ -62,6 +62,7 @@ class Usuario(Base):
 
 class LogAuditoria(Base):
     __tablename__ = "logs_auditoria"
+    __table_args__ = (Index("ix_logs_auditoria_ip_criado", "endereco_ip", "criado_em"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[int] = mapped_column(
@@ -405,6 +406,27 @@ class CalendarioPreventivo(Base):
         default="Agendada",
         server_default=text("'Agendada'"),
     )
+    criado_em: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.current_timestamp()
+    )
+
+
+class EmailMfaChallenge(Base):
+    __tablename__ = "email_mfa_challenges"
+    __table_args__ = (
+        Index("ix_email_mfa_challenges_user_expiry", "usuario_id", "expires_at"),
+    )
+
+    challenge_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id_usuario", ondelete="CASCADE"), nullable=False
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime)
     criado_em: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()
     )

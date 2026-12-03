@@ -1,10 +1,12 @@
 import os
 import sqlite3
+from unittest.mock import Mock, patch
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from backup_db import create_backup, verify_backup
+from backup_scheduler import upload_backup_to_s3
 
 
 def test_sqlite_backup_is_readable_and_prunes_only_old_generated_files(tmp_path):
@@ -44,3 +46,35 @@ def test_backup_verification_rejects_corrupted_sqlite_file(tmp_path):
 
     with pytest.raises(sqlite3.DatabaseError):
         verify_backup(corrupted)
+
+
+def test_s3_upload_is_disabled_without_bucket(monkeypatch, tmp_path):
+    monkeypatch.delenv("BACKUP_S3_BUCKET", raising=False)
+
+    assert not upload_backup_to_s3(tmp_path / "verified.dump")
+
+
+def test_s3_upload_rejects_unencrypted_http_endpoint(monkeypatch, tmp_path):
+    monkeypatch.setenv("BACKUP_S3_BUCKET", "thaf-backups")
+    monkeypatch.setenv("BACKUP_S3_ENDPOINT_URL", "http://storage.example")
+
+    with pytest.raises(ValueError, match="HTTPS"):
+        upload_backup_to_s3(tmp_path / "verified.dump")
+
+
+def test_s3_upload_uses_server_side_encryption(monkeypatch, tmp_path):
+    monkeypatch.setenv("BACKUP_S3_BUCKET", "thaf-backups")
+    monkeypatch.setenv("BACKUP_S3_ENDPOINT_URL", "https://s3.example.com")
+    monkeypatch.setenv("BACKUP_S3_PREFIX", "daily")
+    client = Mock()
+
+    with patch("boto3.client", return_value=client):
+        uploaded = upload_backup_to_s3(tmp_path / "backup.dump")
+
+    assert uploaded
+    client.upload_file.assert_called_once_with(
+        str(tmp_path / "backup.dump"),
+        "thaf-backups",
+        "daily/backup.dump",
+        ExtraArgs={"ServerSideEncryption": "AES256"},
+    )

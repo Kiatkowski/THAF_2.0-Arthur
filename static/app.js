@@ -266,6 +266,7 @@ let currentOffset = 0;
 let currentQuery = "";
 let currentFilters = {};
 let authMode = "login";
+let pendingMfaChallenge = null;
 let searchTimer = null;
 
 const authScreen = document.querySelector("#auth-screen");
@@ -340,10 +341,12 @@ function showToast(message, isError = false) {
 function setAuthMode(mode) {
   authMode = mode;
   const isBootstrap = mode === "bootstrap";
-  document.querySelector("#auth-tabs").classList.toggle("is-hidden", isBootstrap);
+  const isMfa = mode === "mfa";
+  if (!isMfa) pendingMfaChallenge = null;
+  document.querySelector("#auth-tabs").classList.toggle("is-hidden", isBootstrap || isMfa);
   document.querySelector("#bootstrap-toggle").textContent = isBootstrap
     ? "Voltar para entrar"
-    : "Configurar primeiro coordenador";
+    : isMfa ? "Voltar para entrar" : "Configurar primeiro coordenador";
   document.querySelectorAll(".auth-tab").forEach((tab) => {
     tab.classList.toggle("is-active", tab.dataset.authMode === mode);
   });
@@ -365,19 +368,26 @@ function setAuthMode(mode) {
       { name: "email_usuario", label: "E-mail", type: "email", placeholder: "voce@empresa.com", required: true, maxLength: 100 },
       { name: "senha", label: "Senha", type: "password", placeholder: "Mínimo de 12 caracteres", required: true, minLength: 12 },
     ],
+    mfa: [
+      { name: "code", label: "Código de verificação", type: "text", placeholder: "Código de 6 dígitos", required: true, maxLength: 6, autocomplete: "one-time-code" },
+    ],
   }[mode];
 
   document.querySelector("#auth-title").textContent = isBootstrap
     ? "Criar coordenador"
-    : mode === "register" ? "Crie sua conta" : "Acesse sua conta";
+    : isMfa ? "Confirme sua identidade"
+      : mode === "register" ? "Crie sua conta" : "Acesse sua conta";
   document.querySelector("#auth-description").textContent = isBootstrap
     ? "Configure o primeiro acesso administrativo do sistema."
-    : mode === "register"
+    : isMfa
+      ? "Informe o código enviado ao e-mail da sua conta. Ele expira em 10 minutos."
+      : mode === "register"
       ? "O cadastro público cria uma conta de aluno."
       : "Entre para continuar no seu espaço de trabalho.";
   document.querySelector("#auth-submit").textContent = isBootstrap
     ? "Criar coordenador"
-    : mode === "register" ? "Criar conta" : "Entrar";
+    : isMfa ? "Verificar código"
+      : mode === "register" ? "Criar conta" : "Entrar";
   document.querySelector("#auth-error").textContent = "";
   authFields.innerHTML = fields.map((field) => `
     <label class="field">
@@ -425,9 +435,14 @@ authForm.addEventListener("submit", async (event) => {
   const errorBox = document.querySelector("#auth-error");
   const values = Object.fromEntries(new FormData(authForm).entries());
   const mode = authMode;
-  const endpoint = mode === "login"
+  const endpoint = mode === "mfa"
+    ? "/auth/mfa/verify"
+    : mode === "login"
     ? "/auth/login"
     : mode === "register" ? "/auth/register" : "/auth/bootstrap";
+  if (mode === "mfa") {
+    values.challenge_id = pendingMfaChallenge;
+  }
   if (mode === "register" && values.turma_id) values.turma_id = Number(values.turma_id);
   else delete values.turma_id;
 
@@ -436,13 +451,21 @@ authForm.addEventListener("submit", async (event) => {
   errorBox.textContent = "";
   try {
     const token = await request(endpoint, { method: "POST", body: values, auth: false });
+    if ((mode === "login" || mode === "bootstrap") && token.mfa_required) {
+      pendingMfaChallenge = token.challenge_id;
+      setAuthMode("mfa");
+      showToast("Código de verificação enviado por e-mail.");
+      return;
+    }
     await establishSession(token);
     showToast(mode === "register" ? "Conta criada com sucesso." : "Acesso realizado.");
   } catch (error) {
     errorBox.textContent = error.message;
   } finally {
     submit.disabled = false;
-    submit.textContent = mode === "login" ? "Entrar" : mode === "register" ? "Criar conta" : "Criar coordenador";
+    submit.textContent = authMode === "login" ? "Entrar"
+      : authMode === "register" ? "Criar conta"
+        : authMode === "mfa" ? "Verificar código" : "Criar coordenador";
   }
 });
 
@@ -450,7 +473,7 @@ document.querySelectorAll(".auth-tab").forEach((tab) => {
   tab.addEventListener("click", () => setAuthMode(tab.dataset.authMode));
 });
 document.querySelector("#bootstrap-toggle").addEventListener("click", () => {
-  setAuthMode(authMode === "bootstrap" ? "login" : "bootstrap");
+  setAuthMode(authMode === "bootstrap" || authMode === "mfa" ? "login" : "bootstrap");
 });
 
 function canRead(resourceKey) {

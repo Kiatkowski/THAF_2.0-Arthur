@@ -54,6 +54,20 @@ def validate_production_configuration() -> list[str] | None:
         raise RuntimeError(
             "Em produção, CORS_ORIGINS deve conter somente origens HTTPS explícitas."
         )
+    if not os.getenv("SMTP_HOST", "").strip() or not os.getenv(
+        "SMTP_FROM", ""
+    ).strip():
+        raise RuntimeError("SMTP_HOST e SMTP_FROM são obrigatórios para MFA em produção.")
+    if os.getenv("SMTP_USERNAME") and not os.getenv("SMTP_PASSWORD"):
+        raise RuntimeError(
+            "SMTP_PASSWORD é obrigatória quando SMTP_USERNAME está definido."
+        )
+    try:
+        smtp_port = int(os.getenv("SMTP_PORT", "587"))
+    except ValueError as error:
+        raise RuntimeError("SMTP_PORT deve ser um número entre 1 e 65535.") from error
+    if not 1 <= smtp_port <= 65535:
+        raise RuntimeError("SMTP_PORT deve ser um número entre 1 e 65535.")
     return allowed_hosts
 
 

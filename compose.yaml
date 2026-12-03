@@ -23,6 +23,11 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
       BOOTSTRAP_TOKEN: ${BOOTSTRAP_TOKEN:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       ALLOWED_HOSTS: ${DOMAIN:?Set DOMAIN in .env},localhost,127.0.0.1
       CORS_ORIGINS: ${CORS_ORIGINS:-}
     depends_on:
@@ -60,6 +65,13 @@ services:
       ]
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ENDPOINT_URL: ${BACKUP_S3_ENDPOINT_URL:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-thaf}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
     volumes:
       - backup_data:/backups
     depends_on:
@@ -68,6 +80,7 @@ services:
     restart: unless-stopped
     networks:
       - backend
+      - backup_egress
 
   caddy:
     image: caddy:2-alpine
@@ -98,3 +111,4 @@ networks:
   backend:
     internal: true
   frontend:
+  backup_egress:

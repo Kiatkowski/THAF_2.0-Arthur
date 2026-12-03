@@ -178,6 +178,8 @@ bloqueadas — é registrada em `tentativas_login`. Após cinco falhas recentes,
 endereço IP ou e-mail fica temporariamente bloqueado por até 15 minutos. A API
 responde `429 Too Many Requests` com o cabeçalho `Retry-After`. A tela de
 auditoria de tentativas está disponível para coordenadores e gestores.
+O cadastro público aceita até 20 contas por endereço IP por hora; o limite usa
+os registros de auditoria existentes.
 
 Crie um backup manual com:
 
@@ -248,6 +250,11 @@ explícitos; a documentação interativa fica desativada. Para uma origem web
 separada, configure apenas origens HTTPS em `CORS_ORIGINS`. As respostas incluem
 cabeçalhos contra MIME sniffing e enquadramento; em produção há CSP e HSTS em
 HTTPS, e respostas da API não são armazenadas em cache.
+O MFA por e-mail é obrigatório para coordenadores e gestores em produção;
+configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` e, quando exigido pelo provedor,
+`SMTP_USERNAME` e `SMTP_PASSWORD` antes de iniciar. Sem SMTP válido, a API não
+inicia em modo produção. O envio usa STARTTLS; os códigos expiram em 10 minutos,
+são de uso único e aceitam no máximo cinco tentativas.
 
 O worker grava backups verificados a cada seis horas e mantém os últimos 30
 dias. Confira os registros com `docker compose logs backup`. Para validar um
@@ -255,6 +262,15 @@ arquivo existente, use `docker compose exec backup python backup_db.py --verify-
 A validação PostgreSQL inspeciona o arquivo com `pg_restore`; teste restaurações
 reais periodicamente em um banco descartável, nunca diretamente sobre o banco
 de produção.
+
+O envio externo está preparado para S3 e serviços compatíveis, mas desativado
+até `BACKUP_S3_BUCKET` ser definido. Os arquivos só são enviados depois da
+verificação e usam criptografia de servidor AES256; endpoints personalizados
+precisam usar HTTPS. Configure as credenciais localmente pela cadeia AWS padrão
+(preferencialmente role de workload ou secret manager); não as coloque no Git.
+A retenção remota precisa ser configurada por política no bucket; o prazo do
+worker vale para o volume local. Como ainda não há provedor, nenhum backup é
+enviado externamente.
 
 `docker compose down` mantém os volumes de dados. Não use `docker compose down -v`
 salvo se quiser apagar permanentemente o banco, os backups e os certificados
@@ -269,7 +285,8 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Os testes usam um banco SQLite temporário. A API está modularizada em
+Os testes usam um banco SQLite temporário. O workflow do GitHub valida as
+migrações em PostgreSQL, executa os testes e audita as dependências. A API está modularizada em
 `thaf_api/` (autenticação, segurança, permissões, schemas, recursos e aplicação);
 `main.py` permanece como ponto de entrada compatível com `uvicorn main:app`.
 

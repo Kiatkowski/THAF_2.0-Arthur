@@ -52,6 +52,17 @@ class TokenResponse(BaseModel):
     expires_in: int
 
 
+class MfaChallengeResponse(BaseModel):
+    mfa_required: bool = True
+    challenge_id: str
+    expires_in: int
+
+
+class MfaVerifyRequest(InputModel):
+    challenge_id: str = Field(min_length=32, max_length=64)
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
 class UserSummary(BaseModel):
     id_usuario: int
     nome_usuario: str

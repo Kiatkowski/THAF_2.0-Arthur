@@ -2,21 +2,26 @@ import hashlib
 import hmac
 import math
 import os
+import secrets
+import smtplib
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import Perfil, TentativaLogin, Usuario
+from models import EmailMfaChallenge, LogAuditoria, Perfil, TentativaLogin, Usuario
 from thaf_api.schemas import (
     BootstrapRequest,
     LoginRequest,
+    MfaChallengeResponse,
+    MfaVerifyRequest,
     RegisterRequest,
     TokenResponse,
     UserSummary,
 )
+from thaf_api.email_mfa import send_login_code
 from thaf_api.security import (
     ACCESS_TOKEN_MINUTES,
     create_access_token,
@@ -33,6 +38,10 @@ from thaf_api.security import (
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 LOGIN_WINDOW = timedelta(minutes=15)
 MAX_FAILED_LOGINS = 5
+MFA_ROLES = {"coordenador", "gestor"}
+MFA_CODE_TTL = timedelta(minutes=10)
+MFA_MAX_ATTEMPTS = 5
+MAX_SIGNUPS_PER_IP_PER_HOUR = 20
 
 
 def _email_hash(email: str) -> str:
@@ -112,7 +121,113 @@ def _retry_after_seconds(
     )
 
 
-@router.post("/bootstrap", response_model=TokenResponse)
+def _mfa_code_hash(challenge_id: str, code: str) -> str:
+    key = secret_key().encode("utf-8")
+    message = f"{challenge_id}:{code}".encode("utf-8")
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def _start_email_mfa(
+    session: Session,
+    user: Usuario,
+) -> MfaChallengeResponse:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    session.execute(
+        delete(EmailMfaChallenge).where(
+            EmailMfaChallenge.expires_at < now - timedelta(days=1)
+        )
+    )
+    recent_challenge = session.scalar(
+        select(EmailMfaChallenge.challenge_id).where(
+            EmailMfaChallenge.usuario_id == user.id_usuario,
+            EmailMfaChallenge.criado_em >= now - timedelta(minutes=1),
+        )
+    )
+    if recent_challenge:
+        raise HTTPException(
+            status_code=429,
+            detail="Um código foi enviado recentemente. Aguarde antes de solicitar outro.",
+            headers={"Retry-After": "60"},
+        )
+
+    session.execute(
+        update(EmailMfaChallenge)
+        .where(
+            EmailMfaChallenge.usuario_id == user.id_usuario,
+            EmailMfaChallenge.consumed_at.is_(None),
+        )
+        .values(consumed_at=now)
+    )
+    challenge_id = secrets.token_urlsafe(32)
+    code = f"{secrets.randbelow(1_000_000):06}"
+    challenge = EmailMfaChallenge(
+        challenge_id=challenge_id,
+        usuario_id=user.id_usuario,
+        code_hash=_mfa_code_hash(challenge_id, code),
+        expires_at=now + MFA_CODE_TTL,
+    )
+    session.add(challenge)
+    session.commit()
+    try:
+        send_login_code(user.email_usuario, code)
+    except (OSError, RuntimeError, smtplib.SMTPException):
+        challenge.consumed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        session.commit()
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível enviar o código de verificação.",
+        ) from None
+    return MfaChallengeResponse(
+        challenge_id=challenge_id,
+        expires_in=int(MFA_CODE_TTL.total_seconds()),
+    )
+
+
+def _check_registration_rate_limit(
+    session: Session,
+    request: Request,
+    now: datetime,
+) -> None:
+    address = request.client.host if request.client else None
+    if not address:
+        return
+    conditions = (
+        LogAuditoria.endereco_ip == address,
+        LogAuditoria.acao == "Criou uma conta de aluno",
+        LogAuditoria.criado_em >= now - timedelta(hours=1),
+    )
+    count = session.scalar(
+        select(func.count(LogAuditoria.id)).where(*conditions)
+    ) or 0
+    if count < MAX_SIGNUPS_PER_IP_PER_HOUR:
+        return
+    oldest_attempt = session.scalar(
+        select(LogAuditoria.criado_em)
+        .where(*conditions)
+        .order_by(LogAuditoria.criado_em)
+        .limit(1)
+    )
+    retry_after = (
+        max(
+            1,
+            math.ceil(
+                (oldest_attempt + timedelta(hours=1) - now).total_seconds()
+            ),
+        )
+        if oldest_attempt
+        else 3600
+    )
+    raise HTTPException(
+        status_code=429,
+        detail="Limite de cadastros por endereço atingido. Tente novamente mais tarde.",
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+@router.post(
+    "/bootstrap",
+    response_model=TokenResponse | MfaChallengeResponse,
+)
 def bootstrap(
     payload: BootstrapRequest,
     request: Request,
@@ -157,6 +272,8 @@ def bootstrap(
         session.rollback()
         raise HTTPException(status_code=409, detail="Não foi possível criar a conta inicial.") from None
     session.refresh(user)
+    if os.getenv("APP_ENV", "development").strip().lower() == "production":
+        return _start_email_mfa(session, user)
     return TokenResponse(
         access_token=create_access_token(user, "coordenador"),
         expires_in=ACCESS_TOKEN_MINUTES * 60,
@@ -170,6 +287,8 @@ def register(
     session: Session = Depends(get_session),
 ):
     secret_key()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    _check_registration_rate_limit(session, request, now)
     if session.scalar(
         select(Usuario.id_usuario).where(
             func.lower(Usuario.email_usuario) == payload.email_usuario.lower()
@@ -203,7 +322,10 @@ def register(
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse | MfaChallengeResponse,
+)
 def login(
     payload: LoginRequest,
     request: Request,
@@ -243,7 +365,54 @@ def login(
         )
 
     role = user_role(session, user)
+    if os.getenv("APP_ENV", "development").strip().lower() == "production" and role in MFA_ROLES:
+        return _start_email_mfa(session, user)
     _record_login_attempt(session, request, email_hash, user, True)
+    session.commit()
+    return TokenResponse(
+        access_token=create_access_token(user, role),
+        expires_in=ACCESS_TOKEN_MINUTES * 60,
+    )
+
+
+@router.post("/mfa/verify", response_model=TokenResponse)
+def verify_mfa(
+    payload: MfaVerifyRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    challenge = session.scalar(
+        select(EmailMfaChallenge)
+        .where(EmailMfaChallenge.challenge_id == payload.challenge_id)
+        .with_for_update()
+    )
+    if (
+        challenge is None
+        or challenge.consumed_at is not None
+        or challenge.expires_at <= now
+        or challenge.attempts >= MFA_MAX_ATTEMPTS
+    ):
+        raise HTTPException(status_code=401, detail="Código inválido ou expirado.")
+
+    actual_hash = _mfa_code_hash(payload.challenge_id, payload.code)
+    if not hmac.compare_digest(challenge.code_hash, actual_hash):
+        challenge.attempts += 1
+        if challenge.attempts >= MFA_MAX_ATTEMPTS:
+            challenge.consumed_at = now
+        session.commit()
+        raise HTTPException(status_code=401, detail="Código inválido ou expirado.")
+
+    challenge.consumed_at = now
+    user = session.get(Usuario, challenge.usuario_id)
+    if user is None:
+        session.commit()
+        raise HTTPException(status_code=401, detail="Código inválido ou expirado.")
+    role = user_role(session, user)
+    if role not in MFA_ROLES:
+        session.commit()
+        raise HTTPException(status_code=401, detail="Código inválido ou expirado.")
+    _record_login_attempt(session, request, _email_hash(user.email_usuario), user, True)
     session.commit()
     return TokenResponse(
         access_token=create_access_token(user, role),
