@@ -79,7 +79,8 @@ A interface adapta-se a desktop e dispositivos móveis e usa tons claros de
 verde. Inclui painel com indicadores, navegação por módulos, busca, paginação,
 filtros por status, perfil e intervalo de datas, nomes legíveis para registros
 relacionados, formulários de criação/edição e ações conforme as permissões do
-perfil autenticado.
+perfil autenticado. Os indicadores do painel são agregados no banco e não ficam
+limitados aos itens da página atual.
 
 O cadastro público cria contas de aluno. Para o primeiro acesso administrativo,
 selecione **Configurar primeiro coordenador** na tela de login e informe o
@@ -187,9 +188,77 @@ python backup_db.py
 Por padrão, arquivos são gravados em `backups/` e mantidos por 30 dias. Ajuste
 `BACKUP_DIR` e `BACKUP_RETENTION_DAYS`, ou informe `--directory` e
 `--retention-days`. Para SQLite, o script usa a API de backup do próprio banco.
-Para PostgreSQL, exige o executável `pg_dump` instalado e acessível no `PATH`.
-Agende `python backup_db.py` no Agendador de Tarefas do Windows ou cron, conforme
-a plataforma. Arquivos de backup ficam ignorados pelo Git.
+Cada backup SQLite é validado e restaurado em um arquivo temporário isolado antes
+de ser mantido. Para PostgreSQL, exige `pg_dump` e `pg_restore` no `PATH`; o
+arquivo customizado é verificado com `pg_restore --list`.
+
+Verifique um backup existente sem alterar o banco em uso:
+
+```powershell
+python backup_db.py --verify-existing backups\thaf_backup_YYYYMMDDTHHMMSSffffffZ.sqlite
+```
+
+Para agendamento local, use o Agendador de Tarefas do Windows ou cron. No Docker,
+um serviço separado executa o backup imediatamente após a API ficar saudável e
+repete a cada seis horas. O intervalo e a retenção podem ser configurados por
+`BACKUP_INTERVAL_HOURS` e `BACKUP_RETENTION_DAYS`. Os backups ficam no diretório
+persistente do Docker. Liste-os com `docker compose exec backup ls -lh /backups`;
+use `docker compose cp backup:/backups ./backups` para copiá-los para o host.
+
+## Produção com Docker
+
+Requer Docker Engine com Docker Compose, um domínio público apontando para o
+servidor e as portas TCP 80/443 acessíveis pela internet. O Caddy emite e renova
+certificados HTTPS automaticamente; a API e o PostgreSQL não são publicados
+diretamente no host.
+
+Crie a configuração local e gere valores aleatórios separados para a senha do
+PostgreSQL, a chave JWT e o token inicial:
+
+```powershell
+Copy-Item .env.example .env
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Execute o comando três vezes e use um resultado diferente em cada variável.
+Edite `.env`: defina `DOMAIN`, `POSTGRES_PASSWORD`, `JWT_SECRET_KEY` e
+`BOOTSTRAP_TOKEN`. Use valores hexadecimais gerados independentemente para
+evitar caracteres que precisariam ser escapados na URL do PostgreSQL. O domínio
+precisa resolver para este servidor antes de iniciar. Mantenha `.env` fora do
+Git e limite o acesso a ele no servidor.
+
+Inicie os serviços:
+
+```powershell
+docker compose up --build -d
+docker compose ps
+```
+
+Abra `https://<seu-dominio>` e informe o `BOOTSTRAP_TOKEN` para criar o primeiro
+coordenador. Depois, remova esse token do `.env` e recrie somente a API:
+
+```powershell
+docker compose up -d --force-recreate api
+```
+
+O CORS fica desativado por padrão porque interface e API usam a mesma origem.
+Em produção, a API exige PostgreSQL, chave JWT de pelo menos 32 caracteres e
+senha do banco também com pelo menos 32 caracteres, além de `ALLOWED_HOSTS`
+explícitos; a documentação interativa fica desativada. Para uma origem web
+separada, configure apenas origens HTTPS em `CORS_ORIGINS`. As respostas incluem
+cabeçalhos contra MIME sniffing e enquadramento; em produção há CSP e HSTS em
+HTTPS, e respostas da API não são armazenadas em cache.
+
+O worker grava backups verificados a cada seis horas e mantém os últimos 30
+dias. Confira os registros com `docker compose logs backup`. Para validar um
+arquivo existente, use `docker compose exec backup python backup_db.py --verify-existing /backups/ARQUIVO.dump`.
+A validação PostgreSQL inspeciona o arquivo com `pg_restore`; teste restaurações
+reais periodicamente em um banco descartável, nunca diretamente sobre o banco
+de produção.
+
+`docker compose down` mantém os volumes de dados. Não use `docker compose down -v`
+salvo se quiser apagar permanentemente o banco, os backups e os certificados
+locais.
 
 ## Testes e organização
 

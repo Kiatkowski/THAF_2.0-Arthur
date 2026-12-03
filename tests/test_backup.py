@@ -2,7 +2,9 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from backup_db import create_backup
+import pytest
+
+from backup_db import create_backup, verify_backup
 
 
 def test_sqlite_backup_is_readable_and_prunes_only_old_generated_files(tmp_path):
@@ -33,3 +35,12 @@ def test_sqlite_backup_is_readable_and_prunes_only_old_generated_files(tmp_path)
         assert connection.execute("SELECT value FROM sample").fetchone()[0] == "preserved"
     assert not expired.exists()
     assert unrelated.exists()
+    verify_backup(backup)
+
+
+def test_backup_verification_rejects_corrupted_sqlite_file(tmp_path):
+    corrupted = tmp_path / "corrupted.sqlite"
+    corrupted.write_bytes(b"not a SQLite database")
+
+    with pytest.raises(sqlite3.DatabaseError):
+        verify_backup(corrupted)

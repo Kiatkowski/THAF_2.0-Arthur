@@ -636,20 +636,12 @@ async function showDashboard() {
   });
 
   try {
-    const [machines, requests, stockAlerts, calendar] = await Promise.all([
-      getCollection("maquinas"),
-      getCollection("solicitacoes_servico"),
-      getCollection("alertas_estoque"),
-      getCollection("calendario_preventivo"),
-    ]);
-    const openRequests = requests.items.filter((item) => item.status !== "Concluída").length;
-    const pendingAlerts = stockAlerts.items.filter((item) => item.status === "Pendente").length;
-    const planned = calendar.items.filter((item) => !["Concluída", "Cancelada"].includes(item.status)).length;
+    const summary = await request("/dashboard");
     const stats = [
-      { title: "Máquinas cadastradas", value: machines.total, note: "Ativos registrados", icon: "⚙" },
-      { title: "Solicitações abertas", value: openRequests, note: `De ${requests.total} solicitações`, icon: "☷" },
-      { title: "Alertas pendentes", value: pendingAlerts, note: "Itens que precisam de atenção", icon: "◉" },
-      { title: "Preventivas ativas", value: planned, note: "No calendário preventivo", icon: "▧" },
+      { title: "Máquinas cadastradas", value: summary.machine_count, note: "Ativos registrados", icon: "⚙" },
+      { title: "Solicitações abertas", value: summary.open_request_count, note: `De ${summary.request_count} solicitações`, icon: "☷" },
+      { title: "Alertas pendentes", value: summary.pending_alert_count, note: "Itens que precisam de atenção", icon: "◉" },
+      { title: "Preventivas ativas", value: summary.active_preventive_count, note: "No calendário preventivo", icon: "▧" },
     ];
     document.querySelector("#dashboard-stats").innerHTML = stats.map((stat) => `
       <article class="stat-card">
@@ -657,12 +649,11 @@ async function showDashboard() {
         <strong class="stat-value">${stat.value}</strong><span class="stat-note">${escapeHtml(stat.note)}</span>
       </article>
     `).join("");
-    renderRequestChart(requests.items);
-    renderMachineStatus(machines.items);
-    const recent = [...requests.items].sort((a, b) => b.id_ss - a.id_ss).slice(0, 5);
+    renderRequestChart(summary.request_status_counts);
+    renderMachineStatus(summary.machine_status_counts);
     const labels = await loadRelationshipLabels(resources.solicitacoes_servico);
     document.querySelector("#recent-requests").innerHTML = makeTable(
-      recent,
+      summary.recent_requests,
       resources.solicitacoes_servico,
       false,
       labels,
@@ -672,9 +663,9 @@ async function showDashboard() {
   }
 }
 
-function renderRequestChart(requests) {
+function renderRequestChart(statusCounts) {
   const states = ["Aberta", "Em Análise", "Aguardando Peças", "Execução", "Validação", "Concluída"];
-  const counts = states.map((state) => requests.filter((item) => item.status === state).length);
+  const counts = states.map((state) => statusCounts[state] || 0);
   const max = Math.max(1, ...counts);
   document.querySelector("#request-chart").innerHTML = states.map((state, index) => `
     <div class="chart-column">
@@ -685,10 +676,10 @@ function renderRequestChart(requests) {
   `).join("");
 }
 
-function renderMachineStatus(machines) {
+function renderMachineStatus(statusCounts) {
   const states = ["Operando", "Manutenção", "Parado", "Crítico"];
   document.querySelector("#machine-status").innerHTML = states.map((state) => {
-    const count = machines.filter((machine) => machine.status_vivo === state).length;
+    const count = statusCounts[state] || 0;
     const tone = state === "Crítico" || state === "Parado" ? "danger" : state === "Manutenção" ? "warning" : "";
     return `<div class="status-row"><span class="status-dot ${tone}"></span><span>${escapeHtml(state)}</span><strong class="status-count">${count}</strong></div>`;
   }).join("");

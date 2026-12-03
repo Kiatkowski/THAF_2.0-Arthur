@@ -1,4 +1,4 @@
-from typing import Literal, get_args, get_origin, get_type_hints
+from typing import Any, Literal, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, create_model
 from sqlalchemy.inspection import inspect
@@ -65,6 +65,17 @@ class PageResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class DashboardResponse(BaseModel):
+    machine_count: int
+    request_count: int
+    open_request_count: int
+    pending_alert_count: int
+    active_preventive_count: int
+    request_status_counts: dict[str, int]
+    machine_status_counts: dict[str, int]
+    recent_requests: list[dict[str, Any]]
 
 
 def _model_annotations(model):

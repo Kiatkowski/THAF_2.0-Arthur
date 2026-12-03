@@ -2,16 +2,59 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from init_db import initialize_database
 from thaf_api.auth import router as auth_router
+from thaf_api.dashboard import router as dashboard_router
 from thaf_api.resources import RESOURCES, make_resource_router
 from thaf_api.security import get_session
+
+
+def validate_production_configuration() -> list[str] | None:
+    if os.getenv("APP_ENV", "development").strip().lower() != "production":
+        return None
+
+    if len(os.getenv("JWT_SECRET_KEY", "")) < 32:
+        raise RuntimeError(
+            "Em produção, JWT_SECRET_KEY deve conter pelo menos 32 caracteres."
+        )
+    database_url = make_url(os.getenv("DATABASE_URL", "sqlite:///./thaf.db"))
+    if database_url.get_backend_name() != "postgresql":
+        raise RuntimeError("A configuração de produção exige PostgreSQL.")
+    if not database_url.password or len(database_url.password) < 32:
+        raise RuntimeError(
+            "A senha do PostgreSQL deve conter pelo menos 32 caracteres em produção."
+        )
+
+    allowed_hosts = [
+        host.strip()
+        for host in os.getenv("ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    ]
+    if not allowed_hosts or "*" in allowed_hosts or any(
+        host.startswith("*.") for host in allowed_hosts
+    ):
+        raise RuntimeError(
+            "Defina ALLOWED_HOSTS com nomes de host explícitos em produção."
+        )
+
+    origins = [
+        origin.strip()
+        for origin in os.getenv("CORS_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    if any(origin == "*" or not origin.startswith("https://") for origin in origins):
+        raise RuntimeError(
+            "Em produção, CORS_ORIGINS deve conter somente origens HTTPS explícitas."
+        )
+    return allowed_hosts
 
 
 @asynccontextmanager
@@ -20,12 +63,42 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+production_hosts = validate_production_configuration()
 app = FastAPI(
     title="THAF API",
     description="API de autenticação, oficina, almoxarifado e manutenção.",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url=None if production_hosts is not None else "/docs",
+    redoc_url=None if production_hosts is not None else "/redoc",
+    openapi_url=None if production_hosts is not None else "/openapi.json",
 )
+if production_hosts is not None:
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=production_hosts)
+
+
+@app.middleware("http")
+async def apply_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = (
+        "camera=(), geolocation=(), microphone=()"
+    )
+    if request.url.path.startswith("/api/v1/"):
+        response.headers["Cache-Control"] = "no-store"
+    if production_hosts is not None:
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; base-uri 'self'; object-src 'none'; "
+            "frame-ancestors 'none'; form-action 'self'; script-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "font-src 'self' data:; connect-src 'self'; upgrade-insecure-requests"
+        )
+        if request.url.scheme == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
+
 
 origins = [
     origin.strip()
@@ -58,6 +131,7 @@ def api_info():
 
 
 app.include_router(auth_router)
+app.include_router(dashboard_router)
 for resource_model in RESOURCES:
     app.include_router(make_resource_router(resource_model), prefix="/api/v1")
 

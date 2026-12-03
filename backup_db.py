@@ -61,6 +61,90 @@ def _backup_postgresql(url, temporary_path: Path) -> None:
         raise RuntimeError(f"Falha ao criar backup PostgreSQL: {message}") from error
 
 
+def _verify_sqlite_backup(backup_path: Path) -> None:
+    with closing(sqlite3.connect(str(backup_path))) as backup:
+        integrity = backup.execute("PRAGMA integrity_check").fetchone()
+        if integrity != ("ok",):
+            raise RuntimeError(f"Backup SQLite inválido: {integrity}")
+        source_tables = [
+            row[0]
+            for row in backup.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            )
+        ]
+        if not source_tables:
+            raise RuntimeError("Backup SQLite não contém tabelas.")
+        with tempfile.TemporaryDirectory(prefix="thaf-restore-test-") as directory:
+            restored_path = Path(directory) / "restored.sqlite"
+            with closing(sqlite3.connect(str(restored_path))) as restored:
+                backup.backup(restored)
+            with closing(sqlite3.connect(str(restored_path))) as restored:
+                restored_integrity = restored.execute(
+                    "PRAGMA integrity_check"
+                ).fetchone()
+                if restored_integrity != ("ok",):
+                    raise RuntimeError(
+                        f"Restauração de teste SQLite inválida: {restored_integrity}"
+                    )
+                restored_tables = [
+                    row[0]
+                    for row in restored.execute(
+                        "SELECT name FROM sqlite_master "
+                        "WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                    )
+                ]
+                if restored_tables != source_tables:
+                    raise RuntimeError(
+                        "A restauração de teste não reproduziu as tabelas do backup."
+                    )
+                for table in source_tables:
+                    quoted_table = table.replace('"', '""')
+                    backup_count = backup.execute(
+                        f'SELECT COUNT(*) FROM "{quoted_table}"'
+                    ).fetchone()
+                    restored_count = restored.execute(
+                        f'SELECT COUNT(*) FROM "{quoted_table}"'
+                    ).fetchone()
+                    if backup_count != restored_count:
+                        raise RuntimeError(
+                            f"A restauração de teste divergiu na tabela {table}."
+                        )
+
+
+def _verify_postgresql_backup(backup_path: Path) -> None:
+    executable = shutil.which("pg_restore")
+    if executable is None:
+        raise RuntimeError(
+            "pg_restore não foi encontrado; instale as ferramentas do PostgreSQL."
+        )
+    try:
+        subprocess.run(
+            [executable, "--list", str(backup_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as error:
+        message = error.stderr.strip() or "pg_restore retornou um erro sem detalhes."
+        raise RuntimeError(f"Backup PostgreSQL inválido: {message}") from error
+
+
+def verify_backup(backup_path: Path, backend: str | None = None) -> None:
+    if not backup_path.is_file():
+        raise FileNotFoundError(f"Arquivo de backup não encontrado: {backup_path}")
+    selected_backend = backend or {
+        ".sqlite": "sqlite",
+        ".dump": "postgresql",
+    }.get(backup_path.suffix.lower())
+    if selected_backend == "sqlite":
+        _verify_sqlite_backup(backup_path)
+    elif selected_backend == "postgresql":
+        _verify_postgresql_backup(backup_path)
+    else:
+        raise ValueError("Não foi possível identificar o formato do backup.")
+
+
 def prune_backups(backup_directory: Path, retention_days: int) -> list[Path]:
     cutoff = datetime.now(timezone.utc).timestamp() - timedelta(
         days=retention_days
@@ -105,6 +189,7 @@ def create_backup(
             _backup_sqlite(url.database or "", temporary_path)
         else:
             _backup_postgresql(url, temporary_path)
+        verify_backup(temporary_path, url.get_backend_name())
         temporary_path.replace(backup_path)
     finally:
         temporary_path.unlink(missing_ok=True)
@@ -126,7 +211,17 @@ def main() -> None:
         default=int(os.getenv("BACKUP_RETENTION_DAYS", "30")),
         help="Dias para manter backups gerados por este script (padrão: 30).",
     )
+    parser.add_argument(
+        "--verify-existing",
+        type=Path,
+        help="Testa a integridade e restauração isolada de um backup existente.",
+    )
     arguments = parser.parse_args()
+    if arguments.verify_existing:
+        backup_path = arguments.verify_existing.expanduser().resolve()
+        verify_backup(backup_path)
+        print(f"Backup verificado e restaurado em ambiente temporário: {backup_path}")
+        return
     database_url = os.getenv("DATABASE_URL", "sqlite:///./thaf.db")
     backup_path = create_backup(
         database_url,
