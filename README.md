@@ -23,9 +23,10 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 python init_db.py
 
-$env:JWT_SECRET_KEY = "<segredo-aleatorio-com-pelo-menos-32-caracteres>"
-$env:BOOTSTRAP_TOKEN = "<token-aleatorio-para-criar-o-primeiro-coordenador>"
-python -m uvicorn main:app --reload
+$env:JWT_SECRET_KEY = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+$env:BOOTSTRAP_TOKEN = [guid]::NewGuid().ToString("N")
+Write-Host "Token para criar o primeiro coordenador: $env:BOOTSTRAP_TOKEN"
+python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 ### macOS ou Linux
@@ -36,21 +37,41 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 python init_db.py
 
-export JWT_SECRET_KEY="<segredo-aleatorio-com-pelo-menos-32-caracteres>"
-export BOOTSTRAP_TOKEN="<token-aleatorio-para-criar-o-primeiro-coordenador>"
-python -m uvicorn main:app --reload
+export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export BOOTSTRAP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+printf 'Token para criar o primeiro coordenador: %s\n' "$BOOTSTRAP_TOKEN"
+python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Use segredos aleatórios e mantenha o mesmo `JWT_SECRET_KEY` entre reinicializações
-do servidor. Não os inclua no código-fonte. O `BOOTSTRAP_TOKEN` é usado uma vez
-para criar o primeiro coordenador. Após esse cadastro, pare o servidor, remova
-essa variável de ambiente e inicie-o novamente, mantendo o `JWT_SECRET_KEY`.
+Mantenha o mesmo `JWT_SECRET_KEY` ao reiniciar o servidor para preservar as
+sessões existentes; guarde-o fora do código-fonte. Copie o `BOOTSTRAP_TOKEN`
+exibido no terminal e informe-o em **Configurar primeiro coordenador**. Após
+criar essa conta, o bootstrap não pode ser usado novamente. Para removê-lo,
+pare o servidor com `Ctrl+C` e execute `Remove-Item Env:BOOTSTRAP_TOKEN` no
+PowerShell ou `unset BOOTSTRAP_TOKEN` no macOS/Linux; depois, inicie o servidor
+novamente mantendo o mesmo `JWT_SECRET_KEY`.
+As linhas que geram os segredos criam valores novos: use-as na primeira
+configuração e reutilize o `JWT_SECRET_KEY` guardado ao abrir outro terminal.
+
+Deixe o terminal aberto enquanto usa a aplicação. O servidor informa que está
+pronto com uma mensagem semelhante a
+`Uvicorn running on http://127.0.0.1:8000`.
 
 Endereços locais:
 
 - Interface web: <http://127.0.0.1:8000/>
 - Documentação interativa da API: <http://127.0.0.1:8000/docs>
 - Verificação de saúde: <http://127.0.0.1:8000/health>
+
+Se a porta 8000 já estiver ocupada, não inicie uma segunda instância. No
+PowerShell, verifique o processo que está escutando:
+
+```powershell
+Get-NetTCPConnection -LocalPort 8000 -State Listen
+```
+
+Se o THAF já estiver rodando, abra a interface no navegador. Caso contrário,
+escolha outra porta, por exemplo `--port 8001`, e use o endereço correspondente.
 
 ## Interface
 
