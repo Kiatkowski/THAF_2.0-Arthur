@@ -286,7 +286,8 @@ python -m pytest
 ```
 
 Os testes usam um banco SQLite temporário. O workflow do GitHub valida as
-migrações em PostgreSQL, executa os testes e audita as dependências. A API está modularizada em
+migrações em PostgreSQL, testa a restauração de um backup PostgreSQL descartável,
+executa os testes e audita as dependências. A API está modularizada em
 `thaf_api/` (autenticação, segurança, permissões, schemas, recursos e aplicação);
 `main.py` permanece como ponto de entrada compatível com `uvicorn main:app`.
 
