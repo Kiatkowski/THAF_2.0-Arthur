@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#e9f8ef">
+    <meta name="description" content="THAF — gestão de oficina, estoque e manutenção.">
+    <title>THAF | Gestão de oficina</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div id="auth-screen" class="auth-screen">
+      <section class="auth-aside">
+        <a class="brand brand-light" href="/" aria-label="THAF início">
+          <span class="brand-mark">T</span>
+          <span>THAF<span class="brand-dot">.</span></span>
+        </a>
+        <div class="auth-copy">
+          <span class="eyebrow">GESTÃO INTELIGENTE</span>
+          <h1>Um espaço de trabalho mais <em>leve.</em></h1>
+          <p>Oficina, solicitações e estoque organizados em um só lugar.</p>
+        </div>
+        <div class="leaf-art leaf-art-one"></div>
+        <div class="leaf-art leaf-art-two"></div>
+        <div class="auth-aside-footer">Organização que faz a diferença.</div>
+      </section>
+      <section class="auth-main">
+        <div class="auth-mobile-brand brand">
+          <span class="brand-mark">T</span>
+          <span>THAF<span class="brand-dot">.</span></span>
+        </div>
+        <div class="auth-card">
+          <div class="auth-heading">
+            <span class="eyebrow">BEM-VINDO(A)</span>
+            <h2 id="auth-title">Acesse sua conta</h2>
+            <p id="auth-description">Entre para continuar no seu espaço de trabalho.</p>
+          </div>
+          <div id="auth-tabs" class="auth-tabs" role="tablist" aria-label="Acesso">
+            <button type="button" class="auth-tab is-active" data-auth-mode="login">Entrar</button>
+            <button type="button" class="auth-tab" data-auth-mode="register">Criar conta</button>
+          </div>
+          <form id="auth-form" class="form-stack">
+            <div id="auth-fields"></div>
+            <p id="auth-error" class="form-error" role="alert"></p>
+            <button id="auth-submit" class="button button-primary button-wide" type="submit">
+              Entrar
+            </button>
+          </form>
+          <button id="bootstrap-toggle" type="button" class="text-button">
+            Configurar primeiro coordenador
+          </button>
+          <p class="auth-footnote">Acesso protegido · THAF</p>
+        </div>
+      </section>
+    </div>
+
+    <div id="app-screen" class="app-screen is-hidden">
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-top">
+          <a class="brand" href="#" data-nav="dashboard">
+            <span class="brand-mark">T</span>
+            <span>THAF<span class="brand-dot">.</span></span>
+          </a>
+          <button id="sidebar-close" class="icon-button sidebar-close" type="button" aria-label="Fechar menu">×</button>
+        </div>
+        <div class="sidebar-label">MENU PRINCIPAL</div>
+        <nav id="main-nav" class="main-nav" aria-label="Navegação principal"></nav>
+        <div class="sidebar-bottom">
+          <div class="support-card">
+            <span class="support-icon">i</span>
+            <div><strong>Precisa de ajuda?</strong><span>Consulte a documentação da API.</span></div>
+            <a href="/docs" target="_blank" rel="noreferrer" aria-label="Abrir documentação">↗</a>
+          </div>
+          <div class="sidebar-caption">THAF · Gestão de oficina</div>
+        </div>
+      </aside>
+      <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+      <section class="workspace">
+        <header class="topbar">
+          <button id="menu-toggle" class="icon-button menu-toggle" type="button" aria-label="Abrir menu">☰</button>
+          <div class="breadcrumb"><span>THAF</span><span class="breadcrumb-slash">/</span><strong id="page-crumb">Visão geral</strong></div>
+          <div class="topbar-user">
+            <span class="online-dot"></span>
+            <div class="topbar-user-copy"><strong id="user-name">Usuário</strong><span id="user-role">Perfil</span></div>
+            <span id="user-avatar" class="avatar">U</span>
+            <button id="logout-button" class="logout-button" type="button">Sair</button>
+          </div>
+        </header>
+        <main id="page-content" class="page-content"></main>
+      </section>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  </body>
+</html>

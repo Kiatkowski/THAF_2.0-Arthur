@@ -1,0 +1,947 @@
+const API_ROOT = "/api/v1";
+const TOKEN_KEY = "thaf_token";
+const PAGE_SIZE = 20;
+
+const resources = {
+  turmas: {
+    title: "Turmas",
+    singular: "turma",
+    description: "Organize as turmas e seus períodos.",
+    icon: "▦",
+    id: "id_turma",
+    primary: "codigo_turma",
+    columns: ["codigo_turma", "periodo_turma"],
+    fields: [
+      { name: "codigo_turma", label: "Código da turma", required: true, maxLength: 20 },
+      { name: "periodo_turma", label: "Período", required: true, maxLength: 20 },
+    ],
+  },
+  usuarios: {
+    title: "Usuários",
+    singular: "usuário",
+    description: "Contas, perfis de acesso e vínculo com turmas.",
+    icon: "♙",
+    id: "id_usuario",
+    primary: "nome_usuario",
+    columns: ["nome_usuario", "email_usuario", "perfil_id", "turma_id"],
+    fields: [
+      { name: "nome_usuario", label: "Nome completo", required: true, maxLength: 100 },
+      { name: "email_usuario", label: "E-mail", type: "email", required: true, maxLength: 100 },
+      { name: "senha", label: "Senha", type: "password", required: true, minLength: 12, editOptional: true, hint: "Na edição, deixe em branco para manter a senha atual." },
+      { name: "perfil_id", label: "Perfil", ref: "perfis", refValue: "id_perfil", refLabel: "nome_perfil", required: true },
+      { name: "turma_id", label: "Turma", ref: "turmas", refValue: "id_turma", refLabel: "codigo_turma", nullable: true },
+    ],
+  },
+  logs_auditoria: {
+    title: "Auditoria",
+    singular: "registro de auditoria",
+    description: "Histórico de alterações realizadas pela API.",
+    icon: "◷",
+    id: "id",
+    primary: "acao",
+    columns: ["id", "usuario_id", "acao", "endereco_ip", "criado_em"],
+    fields: [],
+    readonly: true,
+  },
+  setores: {
+    title: "Setores",
+    singular: "setor",
+    description: "Setores e áreas da oficina.",
+    icon: "⌂",
+    id: "id_setor",
+    primary: "nome_setor",
+    columns: ["nome_setor", "descricao_setor"],
+    fields: [
+      { name: "nome_setor", label: "Nome do setor", required: true, maxLength: 50 },
+      { name: "descricao_setor", label: "Descrição", type: "textarea", nullable: true },
+    ],
+  },
+  maquinas: {
+    title: "Máquinas",
+    singular: "máquina",
+    description: "Equipamentos, identificação e situação operacional.",
+    icon: "⚙",
+    id: "id_maquina",
+    primary: "tag_maquina",
+    columns: ["tag_maquina", "nome_maquina", "setor_id", "status_vivo"],
+    fields: [
+      { name: "tag_maquina", label: "TAG", required: true, maxLength: 20 },
+      { name: "nome_maquina", label: "Nome da máquina", required: true, maxLength: 100 },
+      { name: "setor_id", label: "Setor", ref: "setores", refValue: "id_setor", refLabel: "nome_setor", required: true },
+      { name: "status_vivo", label: "Status", type: "select", options: ["Operando", "Manutenção", "Parado", "Crítico"], required: true },
+    ],
+  },
+  itens_almoxarifado: {
+    title: "Almoxarifado",
+    singular: "item de estoque",
+    description: "Ferramentas, quantidades e níveis mínimos.",
+    icon: "▤",
+    id: "id_ferramenta",
+    primary: "nome_ferramenta",
+    columns: ["nome_ferramenta", "quantidade_atual", "estoque_minimo", "localizacao_gaveta"],
+    fields: [
+      { name: "nome_ferramenta", label: "Item", required: true, maxLength: 100 },
+      { name: "dimensao_ferramenta", label: "Dimensão", maxLength: 50, nullable: true },
+      { name: "quantidade_atual", label: "Quantidade atual", type: "number", min: 0, required: true },
+      { name: "estoque_minimo", label: "Estoque mínimo", type: "number", min: 0, required: true },
+      { name: "unidade_medida", label: "Unidade", maxLength: 10, nullable: true, defaultValue: "UN" },
+      { name: "localizacao_gaveta", label: "Localização", maxLength: 50, nullable: true },
+    ],
+  },
+  alertas_estoque: {
+    title: "Alertas de estoque",
+    singular: "alerta de estoque",
+    description: "Acompanhe itens que precisam de atenção.",
+    icon: "◉",
+    id: "id_alerta",
+    primary: "mensagem_alerta",
+    columns: ["item_id", "mensagem_alerta", "status", "criado_em"],
+    fields: [
+      { name: "item_id", label: "Item", ref: "itens_almoxarifado", refValue: "id_ferramenta", refLabel: "nome_ferramenta", required: true },
+      { name: "mensagem_alerta", label: "Mensagem", required: true, maxLength: 255 },
+      { name: "status", label: "Status", type: "select", options: ["Pendente", "Resolvido"], required: true },
+    ],
+  },
+  registros_quebra: {
+    title: "Registros de quebra",
+    singular: "registro de quebra",
+    description: "Registre avarias e acompanhe evidências.",
+    icon: "◇",
+    id: "id_quebra",
+    primary: "descricao_quebra",
+    columns: ["item_id", "usuario_id", "descricao_quebra", "foto_url", "criado_em"],
+    fields: [
+      { name: "item_id", label: "Item", ref: "itens_almoxarifado", refValue: "id_ferramenta", refLabel: "nome_ferramenta", required: true },
+      { name: "usuario_id", label: "Usuário", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", owner: true },
+      { name: "descricao_quebra", label: "Descrição da ocorrência", type: "textarea", required: true },
+      { name: "foto_url", label: "Link da foto", type: "url", maxLength: 255, nullable: true },
+    ],
+  },
+  solicitacoes_servico: {
+    title: "Solicitações de serviço",
+    singular: "solicitação de serviço",
+    description: "Abertura e acompanhamento de serviços de manutenção.",
+    icon: "☷",
+    id: "id_ss",
+    primary: "descricao_problema",
+    columns: ["maquina_id", "descricao_problema", "prioridade_ss", "status", "criado_em"],
+    fields: [
+      { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", required: true },
+      { name: "solicitante_id", label: "Solicitante", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", owner: true },
+      { name: "responsavel_id", label: "Responsável", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", nullable: true },
+      { name: "professor_validador_id", label: "Professor validador", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", nullable: true },
+      { name: "descricao_problema", label: "Descrição do problema", type: "textarea", required: true },
+      { name: "prioridade_ss", label: "Prioridade", type: "select", options: ["Baixa", "Média", "Alta"], required: true, defaultValue: "Média" },
+      { name: "tipo_manutencao", label: "Tipo de manutenção", type: "select", options: ["Corretiva", "Preventiva", "Preditiva"], required: true, defaultValue: "Corretiva" },
+      { name: "status", label: "Status", type: "select", options: ["Aberta", "Em Análise", "Aguardando Peças", "Execução", "Validação", "Concluída"], required: true, defaultValue: "Aberta" },
+    ],
+  },
+  ordens_servico: {
+    title: "Ordens de serviço",
+    singular: "ordem de serviço",
+    description: "Registre execução, equipe, peças e duração dos serviços.",
+    icon: "▣",
+    id: "id_os",
+    primary: "descricao_execucao",
+    columns: ["solicitacao_id", "maquina_id", "criticidade_os", "data_execucao", "quantidade_pessoas"],
+    fields: [
+      { name: "solicitacao_id", label: "Solicitação", ref: "solicitacoes_servico", refValue: "id_ss", refLabel: "descricao_problema", required: true },
+      { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", required: true },
+      { name: "turma_id", label: "Turma", ref: "turmas", refValue: "id_turma", refLabel: "codigo_turma", nullable: true },
+      { name: "tipo_manutencao", label: "Tipo de manutenção", type: "select", options: ["Corretiva", "Preventiva", "Preditiva", "Melhoria"], required: true },
+      { name: "criticidade_os", label: "Criticidade", type: "select", options: ["Baixa", "Média", "Alta", "Crítica"], required: true },
+      { name: "descricao_execucao", label: "Descrição da execução", type: "textarea", required: true },
+      { name: "pecas_usadas", label: "Peças utilizadas", type: "textarea", nullable: true },
+      { name: "data_execucao", label: "Data de execução", type: "date", required: true },
+      { name: "hora_inicio", label: "Hora de início", type: "time", required: true },
+      { name: "hora_fim", label: "Hora de término", type: "time", required: true },
+      { name: "quantidade_pessoas", label: "Pessoas na equipe", type: "number", min: 1, required: true, defaultValue: 1 },
+    ],
+  },
+  solicitacoes_compras: {
+    title: "Solicitações de compra",
+    singular: "solicitação de compra",
+    description: "Materiais e equipamentos solicitados para a operação.",
+    icon: "＋",
+    id: "id_solicitacao",
+    primary: "especificacao_tecnica",
+    columns: ["especificacao_tecnica", "quantidade_solicitacao", "status", "criado_em"],
+    fields: [
+      { name: "solicitante_id", label: "Solicitante", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", owner: true },
+      { name: "professor_responsavel_id", label: "Professor responsável", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", required: true },
+      { name: "turma_id", label: "Turma", ref: "turmas", refValue: "id_turma", refLabel: "codigo_turma", nullable: true },
+      { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", nullable: true },
+      { name: "status", label: "Status", type: "select", options: ["Não Visualizado", "Em Análise", "Pedido em Andamento", "Entregue"], required: true, defaultValue: "Não Visualizado" },
+      { name: "especificacao_tecnica", label: "Especificação técnica", type: "textarea", required: true },
+      { name: "quantidade_solicitacao", label: "Quantidade", type: "number", min: 1, required: true, defaultValue: 1 },
+      { name: "sap_solicitacao", label: "Código SAP", maxLength: 50, nullable: true },
+      { name: "justificativa_solicitacao", label: "Justificativa", type: "textarea", required: true },
+      { name: "patrimonio", label: "Patrimônio", maxLength: 50, nullable: true },
+      { name: "equipamento", label: "Equipamento", maxLength: 100, nullable: true },
+      { name: "conjunto_mecanico", label: "Conjunto mecânico", maxLength: 100, nullable: true },
+      { name: "arquivos", label: "Link de arquivo", type: "url", maxLength: 255, nullable: true },
+    ],
+  },
+  calendario_preventivo: {
+    title: "Calendário preventivo",
+    singular: "atividade preventiva",
+    description: "Planeje e acompanhe manutenções preventivas.",
+    icon: "▧",
+    id: "id_calendario",
+    primary: "titulo_calendario",
+    columns: ["titulo_calendario", "maquina_id", "frequencia_calendario", "data_proxima_execucao", "status"],
+    fields: [
+      { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", required: true },
+      { name: "turma_id", label: "Turma", ref: "turmas", refValue: "id_turma", refLabel: "codigo_turma", nullable: true },
+      { name: "responsavel_id", label: "Responsável", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", nullable: true },
+      { name: "titulo_calendario", label: "Atividade", required: true, maxLength: 100 },
+      { name: "descricao_calendario", label: "Descrição", type: "textarea", nullable: true },
+      { name: "frequencia_calendario", label: "Frequência", type: "select", options: ["Diária", "Semanal", "Quinzenal", "Mensal", "Semestral", "Anual"], required: true },
+      { name: "data_proxima_execucao", label: "Próxima execução", type: "date", required: true },
+      { name: "status", label: "Status", type: "select", options: ["Agendada", "Em Execução", "Concluída", "Atrasada", "Cancelada"], required: true, defaultValue: "Agendada" },
+    ],
+  },
+  perfis: {
+    title: "Perfis de acesso",
+    singular: "perfil",
+    description: "Papéis disponíveis no sistema.",
+    icon: "♧",
+    id: "id_perfil",
+    primary: "nome_perfil",
+    columns: ["nome_perfil", "descricao_perfil"],
+    fields: [],
+    readonly: true,
+  },
+};
+
+const writeRoles = {
+  turmas: ["coordenador"],
+  usuarios: ["coordenador"],
+  setores: ["coordenador", "gestor"],
+  maquinas: ["coordenador", "gestor", "professor"],
+  itens_almoxarifado: ["coordenador", "gestor", "professor"],
+  alertas_estoque: ["coordenador", "gestor"],
+  registros_quebra: ["coordenador", "gestor", "professor", "aluno"],
+  solicitacoes_servico: ["coordenador", "gestor", "professor", "aluno"],
+  ordens_servico: ["coordenador", "gestor", "professor"],
+  solicitacoes_compras: ["coordenador", "gestor", "professor", "aluno"],
+  calendario_preventivo: ["coordenador", "gestor", "professor"],
+};
+
+const studentCreateOnly = new Set([
+  "registros_quebra",
+  "solicitacoes_servico",
+  "solicitacoes_compras",
+]);
+
+let accessToken = sessionStorage.getItem(TOKEN_KEY);
+let currentUser = null;
+let currentResource = null;
+let currentOffset = 0;
+let currentQuery = "";
+let authMode = "login";
+let searchTimer = null;
+
+const authScreen = document.querySelector("#auth-screen");
+const appScreen = document.querySelector("#app-screen");
+const authForm = document.querySelector("#auth-form");
+const authFields = document.querySelector("#auth-fields");
+const pageContent = document.querySelector("#page-content");
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function readableError(payload, fallback) {
+  if (!payload || !payload.detail) return fallback;
+  if (typeof payload.detail === "string") return payload.detail;
+  if (Array.isArray(payload.detail)) {
+    return payload.detail
+      .map((item) => {
+        const field = Array.isArray(item.loc) ? item.loc.at(-1) : "";
+        return `${field ? `${field}: ` : ""}${item.msg || "Valor inválido"}`;
+      })
+      .join(" · ");
+  }
+  return fallback;
+}
+
+async function request(path, options = {}) {
+  const headers = { Accept: "application/json", ...(options.headers || {}) };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.auth !== false && accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+  let response;
+  try {
+    response = await fetch(`${API_ROOT}${path}`, {
+      ...options,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+  } catch {
+    throw new Error("Não foi possível conectar à API. Verifique se o servidor está ativo.");
+  }
+
+  const payload = response.status === 204 ? null : await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error(readableError(payload, `Erro HTTP ${response.status}`));
+    error.status = response.status;
+    if (response.status === 401 && accessToken) {
+      clearSession();
+      showAuth();
+      showToast("Sua sessão expirou. Entre novamente.", true);
+    }
+    throw error;
+  }
+  return payload;
+}
+
+function showToast(message, isError = false) {
+  const region = document.querySelector("#toast-region");
+  const toast = document.createElement("div");
+  toast.className = `toast${isError ? " error" : ""}`;
+  toast.textContent = message;
+  region.append(toast);
+  window.setTimeout(() => toast.remove(), 4200);
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isBootstrap = mode === "bootstrap";
+  document.querySelector("#auth-tabs").classList.toggle("is-hidden", isBootstrap);
+  document.querySelector("#bootstrap-toggle").textContent = isBootstrap
+    ? "Voltar para entrar"
+    : "Configurar primeiro coordenador";
+  document.querySelectorAll(".auth-tab").forEach((tab) => {
+    tab.classList.toggle("is-active", tab.dataset.authMode === mode);
+  });
+
+  const fields = {
+    login: [
+      { name: "email", label: "E-mail", type: "email", placeholder: "voce@empresa.com", required: true, autocomplete: "username" },
+      { name: "senha", label: "Senha", type: "password", placeholder: "Sua senha", required: true, autocomplete: "current-password" },
+    ],
+    register: [
+      { name: "nome_usuario", label: "Nome completo", type: "text", placeholder: "Seu nome", required: true, maxLength: 100 },
+      { name: "email_usuario", label: "E-mail", type: "email", placeholder: "voce@empresa.com", required: true, maxLength: 100 },
+      { name: "senha", label: "Senha", type: "password", placeholder: "Mínimo de 12 caracteres", required: true, minLength: 12 },
+      { name: "turma_id", label: "Turma (opcional)", type: "number", placeholder: "Identificador da turma" },
+    ],
+    bootstrap: [
+      { name: "token", label: "Token de configuração", type: "password", placeholder: "BOOTSTRAP_TOKEN do servidor", required: true },
+      { name: "nome_usuario", label: "Nome do coordenador", type: "text", placeholder: "Seu nome", required: true, maxLength: 100 },
+      { name: "email_usuario", label: "E-mail", type: "email", placeholder: "voce@empresa.com", required: true, maxLength: 100 },
+      { name: "senha", label: "Senha", type: "password", placeholder: "Mínimo de 12 caracteres", required: true, minLength: 12 },
+    ],
+  }[mode];
+
+  document.querySelector("#auth-title").textContent = isBootstrap
+    ? "Criar coordenador"
+    : mode === "register" ? "Crie sua conta" : "Acesse sua conta";
+  document.querySelector("#auth-description").textContent = isBootstrap
+    ? "Configure o primeiro acesso administrativo do sistema."
+    : mode === "register"
+      ? "O cadastro público cria uma conta de aluno."
+      : "Entre para continuar no seu espaço de trabalho.";
+  document.querySelector("#auth-submit").textContent = isBootstrap
+    ? "Criar coordenador"
+    : mode === "register" ? "Criar conta" : "Entrar";
+  document.querySelector("#auth-error").textContent = "";
+  authFields.innerHTML = fields.map((field) => `
+    <label class="field">
+      <span class="field-label">${escapeHtml(field.label)}</span>
+      <input class="input" name="${escapeHtml(field.name)}" type="${escapeHtml(field.type)}"
+        ${field.placeholder ? `placeholder="${escapeHtml(field.placeholder)}"` : ""}
+        ${field.required ? "required" : ""}
+        ${field.maxLength ? `maxlength="${field.maxLength}"` : ""}
+        ${field.minLength ? `minlength="${field.minLength}"` : ""}
+        ${field.autocomplete ? `autocomplete="${escapeHtml(field.autocomplete)}"` : ""}
+      >
+    </label>
+  `).join("");
+}
+
+function clearSession() {
+  accessToken = null;
+  currentUser = null;
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+
+function showAuth() {
+  authScreen.classList.remove("is-hidden");
+  appScreen.classList.add("is-hidden");
+  closeModal();
+}
+
+async function establishSession(payload) {
+  accessToken = payload.access_token;
+  sessionStorage.setItem(TOKEN_KEY, accessToken);
+  currentUser = await request("/auth/me");
+  authScreen.classList.add("is-hidden");
+  appScreen.classList.remove("is-hidden");
+  document.querySelector("#user-name").textContent = currentUser.nome_usuario;
+  document.querySelector("#user-role").textContent = currentUser.perfil;
+  document.querySelector("#user-avatar").textContent =
+    currentUser.nome_usuario.trim().charAt(0).toUpperCase() || "U";
+  buildNavigation();
+  await showDashboard();
+}
+
+authForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submit = document.querySelector("#auth-submit");
+  const errorBox = document.querySelector("#auth-error");
+  const values = Object.fromEntries(new FormData(authForm).entries());
+  const mode = authMode;
+  const endpoint = mode === "login"
+    ? "/auth/login"
+    : mode === "register" ? "/auth/register" : "/auth/bootstrap";
+  if (mode === "register" && values.turma_id) values.turma_id = Number(values.turma_id);
+  else delete values.turma_id;
+
+  submit.disabled = true;
+  submit.textContent = "Aguarde...";
+  errorBox.textContent = "";
+  try {
+    const token = await request(endpoint, { method: "POST", body: values, auth: false });
+    await establishSession(token);
+    showToast(mode === "register" ? "Conta criada com sucesso." : "Acesso realizado.");
+  } catch (error) {
+    errorBox.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+    submit.textContent = mode === "login" ? "Entrar" : mode === "register" ? "Criar conta" : "Criar coordenador";
+  }
+});
+
+document.querySelectorAll(".auth-tab").forEach((tab) => {
+  tab.addEventListener("click", () => setAuthMode(tab.dataset.authMode));
+});
+document.querySelector("#bootstrap-toggle").addEventListener("click", () => {
+  setAuthMode(authMode === "bootstrap" ? "login" : "bootstrap");
+});
+
+function canRead(resourceKey) {
+  if (resourceKey === "usuarios") return ["coordenador", "gestor"].includes(currentUser?.perfil);
+  if (resourceKey === "logs_auditoria") return ["coordenador", "gestor"].includes(currentUser?.perfil);
+  return true;
+}
+
+function canWrite(resourceKey, action = "create") {
+  if (resources[resourceKey]?.readonly) return false;
+  const role = currentUser?.perfil;
+  if (resourceKey === "usuarios" || resourceKey === "turmas") {
+    return role === "coordenador";
+  }
+  if (role === "aluno") {
+    return action === "create" && studentCreateOnly.has(resourceKey);
+  }
+  return (writeRoles[resourceKey] || []).includes(role);
+}
+
+function buildNavigation() {
+  const nav = document.querySelector("#main-nav");
+  const visible = Object.keys(resources).filter(canRead);
+  const sections = [
+    { title: "VISÃO GERAL", items: [{ key: "dashboard", title: "Painel", icon: "⌂" }] },
+    {
+      title: "OPERAÇÃO",
+      items: visible.filter((key) => ["maquinas", "setores", "solicitacoes_servico", "ordens_servico", "calendario_preventivo"].includes(key))
+        .map((key) => ({ key, title: resources[key].title, icon: resources[key].icon })),
+    },
+    {
+      title: "RECURSOS",
+      items: visible.filter((key) => ["itens_almoxarifado", "alertas_estoque", "solicitacoes_compras", "registros_quebra"].includes(key))
+        .map((key) => ({ key, title: resources[key].title, icon: resources[key].icon })),
+    },
+    {
+      title: "ADMINISTRAÇÃO",
+      items: visible.filter((key) => ["usuarios", "turmas", "perfis", "logs_auditoria"].includes(key))
+        .map((key) => ({ key, title: resources[key].title, icon: resources[key].icon })),
+    },
+  ];
+
+  nav.innerHTML = sections.map((section) => {
+    if (!section.items.length) return "";
+    return `<div class="nav-group">${section.title}</div>${section.items.map((item) => `
+      <button type="button" class="nav-item" data-nav="${escapeHtml(item.key)}">
+        <span class="nav-icon">${escapeHtml(item.icon)}</span><span>${escapeHtml(item.title)}</span>
+      </button>
+    `).join("")}`;
+  }).join("");
+
+  nav.querySelectorAll("[data-nav]").forEach((button) => {
+    button.addEventListener("click", () => navigate(button.dataset.nav));
+  });
+}
+
+function updateNavigation(activeKey) {
+  document.querySelectorAll(".nav-item").forEach((item) => {
+    item.classList.toggle("is-active", item.dataset.nav === activeKey);
+  });
+  const title = activeKey === "dashboard" ? "Visão geral" : resources[activeKey]?.title || "Visão geral";
+  document.querySelector("#page-crumb").textContent = title;
+  closeSidebar();
+}
+
+function openSidebar() {
+  document.querySelector("#sidebar").classList.add("is-open");
+  document.querySelector("#sidebar-backdrop").classList.add("is-visible");
+}
+
+function closeSidebar() {
+  document.querySelector("#sidebar").classList.remove("is-open");
+  document.querySelector("#sidebar-backdrop").classList.remove("is-visible");
+}
+
+document.querySelector("#menu-toggle").addEventListener("click", openSidebar);
+document.querySelector("#sidebar-close").addEventListener("click", closeSidebar);
+document.querySelector("#sidebar-backdrop").addEventListener("click", closeSidebar);
+
+function humanize(value) {
+  return String(value || "")
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function formatValue(value, fieldName = "") {
+  if (value === null || value === undefined || value === "") return "—";
+  if (fieldName.includes("criado_em") || fieldName.includes("atualizado_em")) {
+    const date = new Date(value);
+    if (!Number.isNaN(date.valueOf())) return date.toLocaleString("pt-BR");
+  }
+  if (fieldName.startsWith("data_") && /^\d{4}-\d{2}-\d{2}/.test(String(value))) {
+    const date = new Date(`${String(value).slice(0, 10)}T12:00:00`);
+    if (!Number.isNaN(date.valueOf())) return date.toLocaleDateString("pt-BR");
+  }
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function badgeClass(value) {
+  const normalized = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/(crit|parado|atras|pendente)/.test(normalized)) return "badge-danger";
+  if (/(analise|aguardando|execucao|manutencao)/.test(normalized)) return "badge-warn";
+  if (/(operando|conclu|resolvido|entregue|agendada)/.test(normalized)) return "badge";
+  return "badge-neutral";
+}
+
+function renderCell(value, name) {
+  const formatted = formatValue(value, name);
+  if (name === "status" || name === "status_vivo" || name === "prioridade_ss" || name === "criticidade_os") {
+    return `<span class="badge ${badgeClass(value)}">${escapeHtml(formatted)}</span>`;
+  }
+  return escapeHtml(formatted);
+}
+
+function makeTable(rows, config, actions = false) {
+  const columns = config.columns || [];
+  if (!rows.length) {
+    return `<div class="empty-state">Nenhum registro encontrado.</div>`;
+  }
+  return `
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr>${columns.map((name) => `<th>${escapeHtml(fieldLabel(config, name))}</th>`).join("")}${actions ? "<th></th>" : ""}</tr></thead>
+        <tbody>
+          ${rows.map((row) => `
+            <tr>
+              ${columns.map((name) => `<td class="${name === config.primary ? "cell-primary" : ""}">${renderCell(row[name], name)}</td>`).join("")}
+              ${actions ? `<td><div class="row-actions">
+                ${canWrite(currentResource, "update") ? `<button class="row-action" type="button" data-row-action="edit" data-id="${escapeHtml(row[config.id])}">Editar</button>` : `<button class="row-action" type="button" data-row-action="view" data-id="${escapeHtml(row[config.id])}">Ver</button>`}
+                ${canWrite(currentResource, "delete") ? `<button class="row-action danger" type="button" data-row-action="delete" data-id="${escapeHtml(row[config.id])}">Excluir</button>` : ""}
+              </div></td>` : ""}
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function fieldLabel(config, name) {
+  const field = config.fields.find((item) => item.name === name);
+  return field?.label || humanize(name);
+}
+
+function setLoading() {
+  pageContent.innerHTML = `<div class="loading-state"><span class="spinner"></span>Carregando dados...</div>`;
+}
+
+async function showDashboard() {
+  currentResource = null;
+  updateNavigation("dashboard");
+  pageContent.innerHTML = `
+    <div class="page-heading">
+      <div><span class="eyebrow">SEU ESPAÇO DE TRABALHO</span><h1>Olá, ${escapeHtml(currentUser.nome_usuario.split(" ")[0])}.</h1><p>Acompanhe os principais indicadores da operação.</p></div>
+      <span class="badge">Atualizado agora</span>
+    </div>
+    <div id="dashboard-stats" class="stat-grid">${Array.from({ length: 4 }, () => `<div class="stat-card"><div class="loading-state"><span class="spinner"></span></div></div>`).join("")}</div>
+    <div class="dashboard-grid">
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Solicitações por status</h2><p>Visão geral das solicitações de serviço</p></div><button class="panel-link" type="button" data-nav="solicitacoes_servico">Ver solicitações →</button></div>
+        <div id="request-chart" class="chart-area"><div class="loading-state"><span class="spinner"></span></div></div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Máquinas</h2><p>Situação operacional cadastrada</p></div><button class="panel-link" type="button" data-nav="maquinas">Ver máquinas →</button></div>
+        <div id="machine-status" class="status-list"><div class="loading-state"><span class="spinner"></span></div></div>
+      </section>
+    </div>
+    <section class="panel" style="margin-top:16px">
+      <div class="panel-heading"><div><h2>Solicitações recentes</h2><p>Últimos registros de serviço</p></div><button class="panel-link" type="button" data-nav="solicitacoes_servico">Abrir módulo →</button></div>
+      <div id="recent-requests"><div class="loading-state"><span class="spinner"></span></div></div>
+    </section>
+  `;
+  pageContent.querySelectorAll("[data-nav]").forEach((button) => {
+    button.addEventListener("click", () => navigate(button.dataset.nav));
+  });
+
+  try {
+    const [machines, requests, stockAlerts, calendar] = await Promise.all([
+      getCollection("maquinas"),
+      getCollection("solicitacoes_servico"),
+      getCollection("alertas_estoque"),
+      getCollection("calendario_preventivo"),
+    ]);
+    const openRequests = requests.items.filter((item) => item.status !== "Concluída").length;
+    const pendingAlerts = stockAlerts.items.filter((item) => item.status === "Pendente").length;
+    const planned = calendar.items.filter((item) => !["Concluída", "Cancelada"].includes(item.status)).length;
+    const stats = [
+      { title: "Máquinas cadastradas", value: machines.total, note: "Ativos registrados", icon: "⚙" },
+      { title: "Solicitações abertas", value: openRequests, note: `De ${requests.total} solicitações`, icon: "☷" },
+      { title: "Alertas pendentes", value: pendingAlerts, note: "Itens que precisam de atenção", icon: "◉" },
+      { title: "Preventivas ativas", value: planned, note: "No calendário preventivo", icon: "▧" },
+    ];
+    document.querySelector("#dashboard-stats").innerHTML = stats.map((stat) => `
+      <article class="stat-card">
+        <div class="stat-top"><span>${escapeHtml(stat.title)}</span><span class="stat-icon">${escapeHtml(stat.icon)}</span></div>
+        <strong class="stat-value">${stat.value}</strong><span class="stat-note">${escapeHtml(stat.note)}</span>
+      </article>
+    `).join("");
+    renderRequestChart(requests.items);
+    renderMachineStatus(machines.items);
+    const recent = [...requests.items].sort((a, b) => b.id_ss - a.id_ss).slice(0, 5);
+    document.querySelector("#recent-requests").innerHTML = makeTable(recent, resources.solicitacoes_servico);
+  } catch (error) {
+    pageContent.insertAdjacentHTML("beforeend", `<div class="toast error">${escapeHtml(error.message)}</div>`);
+  }
+}
+
+function renderRequestChart(requests) {
+  const states = ["Aberta", "Em Análise", "Aguardando Peças", "Execução", "Validação", "Concluída"];
+  const counts = states.map((state) => requests.filter((item) => item.status === state).length);
+  const max = Math.max(1, ...counts);
+  document.querySelector("#request-chart").innerHTML = states.map((state, index) => `
+    <div class="chart-column">
+      <span class="chart-value">${counts[index]}</span>
+      <div class="chart-track"><div class="chart-bar" style="height:${Math.max(4, (counts[index] / max) * 100)}%"></div></div>
+      <span class="chart-label" title="${escapeHtml(state)}">${escapeHtml(state)}</span>
+    </div>
+  `).join("");
+}
+
+function renderMachineStatus(machines) {
+  const states = ["Operando", "Manutenção", "Parado", "Crítico"];
+  document.querySelector("#machine-status").innerHTML = states.map((state) => {
+    const count = machines.filter((machine) => machine.status_vivo === state).length;
+    const tone = state === "Crítico" || state === "Parado" ? "danger" : state === "Manutenção" ? "warning" : "";
+    return `<div class="status-row"><span class="status-dot ${tone}"></span><span>${escapeHtml(state)}</span><strong class="status-count">${count}</strong></div>`;
+  }).join("");
+}
+
+async function getCollection(resource, offset = 0, query = "", limit = PAGE_SIZE) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (query.trim()) params.set("q", query.trim());
+  return request(`/${resource}?${params.toString()}`);
+}
+
+function navigate(key) {
+  if (key === "dashboard") return showDashboard();
+  if (!resources[key] || !canRead(key)) {
+    showToast("Você não tem acesso a este módulo.", true);
+    return;
+  }
+  currentResource = key;
+  currentOffset = 0;
+  currentQuery = "";
+  renderResource();
+}
+
+function newRecordLabel(key) {
+  const feminine = new Set([
+    "turmas",
+    "maquinas",
+    "solicitacoes_servico",
+    "ordens_servico",
+    "solicitacoes_compras",
+    "calendario_preventivo",
+  ]);
+  return `${feminine.has(key) ? "Nova" : "Novo"} ${resources[key].singular}`;
+}
+
+async function renderResource() {
+  const key = currentResource;
+  const config = resources[key];
+  if (!config) return;
+  updateNavigation(key);
+  const allowCreate = canWrite(key, "create");
+  pageContent.innerHTML = `
+    <div class="page-heading">
+      <div><span class="eyebrow">GESTÃO DE DADOS</span><h1>${escapeHtml(config.title)}</h1><p>${escapeHtml(config.description)}</p></div>
+      <div class="page-actions">
+        <label class="search-box"><input id="resource-search" class="input" type="search" placeholder="Buscar registros..." aria-label="Buscar registros" value="${escapeHtml(currentQuery)}"></label>
+        ${allowCreate ? `<button class="button button-primary" type="button" data-action="create"><span>＋</span> ${escapeHtml(newRecordLabel(key))}</button>` : ""}
+      </div>
+    </div>
+    <section class="table-panel">
+      <div id="resource-table"><div class="loading-state"><span class="spinner"></span>Carregando registros...</div></div>
+      <div id="resource-pagination"></div>
+    </section>
+  `;
+  pageContent.querySelector("#resource-search").addEventListener("input", (event) => {
+    currentQuery = event.target.value;
+    currentOffset = 0;
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => loadResourceRows(), 280);
+  });
+  pageContent.querySelector("[data-action='create']")?.addEventListener("click", () => openRecordForm("create"));
+  await loadResourceRows();
+}
+
+async function loadResourceRows() {
+  if (!currentResource) return;
+  const key = currentResource;
+  const config = resources[key];
+  const table = document.querySelector("#resource-table");
+  if (!table) return;
+  table.innerHTML = `<div class="loading-state"><span class="spinner"></span>Carregando registros...</div>`;
+  try {
+    const result = await getCollection(key, currentOffset, currentQuery);
+    if (key !== currentResource || !document.querySelector("#resource-table")) return;
+    table.innerHTML = makeTable(result.items, config, canWrite(key, "update") || canWrite(key, "delete"));
+    const from = result.total ? currentOffset + 1 : 0;
+    const to = Math.min(currentOffset + result.items.length, result.total);
+    document.querySelector("#resource-pagination").innerHTML = `
+      <div class="pagination">
+        <span>Exibindo ${from}–${to} de ${result.total}</span>
+        <div class="pagination-actions">
+          <button class="button button-secondary" type="button" data-page="previous" ${currentOffset <= 0 ? "disabled" : ""}>Anterior</button>
+          <button class="button button-secondary" type="button" data-page="next" ${currentOffset + PAGE_SIZE >= result.total ? "disabled" : ""}>Próxima</button>
+        </div>
+      </div>
+    `;
+    document.querySelectorAll("[data-page]").forEach((button) => {
+      button.addEventListener("click", () => {
+        currentOffset += button.dataset.page === "next" ? PAGE_SIZE : -PAGE_SIZE;
+        loadResourceRows();
+      });
+    });
+    table.querySelectorAll("[data-row-action]").forEach((button) => {
+      button.addEventListener("click", () => handleRowAction(button.dataset.rowAction, button.dataset.id));
+    });
+  } catch (error) {
+    table.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function handleRowAction(action, id) {
+  const key = currentResource;
+  const config = resources[key];
+  if (!config || !canRead(key)) return;
+  if (action === "delete") {
+    if (!canWrite(key, "delete")) return;
+    if (!window.confirm(`Excluir este registro de ${config.singular}? Esta ação não pode ser desfeita.`)) return;
+    try {
+      await request(`/${key}/${encodeURIComponent(id)}`, { method: "DELETE" });
+      showToast("Registro removido.");
+      await loadResourceRows();
+    } catch (error) {
+      showToast(error.message, true);
+    }
+    return;
+  }
+  if (action === "view" || action === "edit") {
+    if (action === "edit" && !canWrite(key, "update")) return;
+    try {
+      const record = await request(`/${key}/${encodeURIComponent(id)}`);
+      if (action === "view") showRecordDetails(record, config);
+      else openRecordForm("edit", record);
+    } catch (error) {
+      showToast(error.message, true);
+    }
+  }
+}
+
+async function renderField(field, record, mode) {
+  if (currentUser.perfil === "aluno" && field.owner) return "";
+  if (field.name === "senha" && mode === "edit") {
+    return `
+      <label class="field">
+        <span class="field-label">${escapeHtml(field.label)}</span>
+        <input class="input" name="senha" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="Deixe vazio para manter">
+        <span class="field-hint">${escapeHtml(field.hint || "")}</span>
+      </label>`;
+  }
+
+  const currentValue = record?.[field.name] ?? (mode === "create" ? field.defaultValue : undefined);
+  const required = field.required && !(mode === "edit" && field.editOptional);
+  const commonAttrs = `${required ? "required" : ""} ${field.maxLength ? `maxlength="${field.maxLength}"` : ""} ${field.minLength ? `minlength="${field.minLength}"` : ""} ${field.min !== undefined ? `min="${field.min}"` : ""}`;
+  let control;
+  if (field.options) {
+    control = `<select class="select" name="${escapeHtml(field.name)}" ${required ? "required" : ""} ${field.nullable ? "data-nullable='true'" : ""}>
+      ${field.nullable ? `<option value="">Não definido</option>` : ""}
+      ${field.options.map((option) => `<option value="${escapeHtml(option)}" ${option === currentValue ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}
+    </select>`;
+  } else if (field.ref && !(field.ref === "usuarios" && !["coordenador", "gestor"].includes(currentUser.perfil))) {
+    try {
+      const collection = await getCollection(field.ref, 0, "", 100);
+      const options = collection.items.map((item) => {
+        const value = item[field.refValue];
+        const label = item[field.refLabel] ?? value;
+        return `<option value="${escapeHtml(value)}" ${String(value) === String(currentValue ?? "") ? "selected" : ""}>${escapeHtml(label)}</option>`;
+      }).join("");
+      control = `<select class="select" name="${escapeHtml(field.name)}" ${required ? "required" : ""} ${field.nullable ? "data-nullable='true'" : ""}>
+        ${field.nullable ? `<option value="">Não definido</option>` : `<option value="">Selecione...</option>`}
+        ${options}
+      </select>`;
+    } catch {
+      control = `<input class="input" name="${escapeHtml(field.name)}" type="number" ${commonAttrs} value="${escapeHtml(currentValue ?? "")}" ${field.nullable ? "data-nullable='true'" : ""}>`;
+    }
+  } else if (field.type === "textarea") {
+    control = `<textarea class="textarea" name="${escapeHtml(field.name)}" ${commonAttrs} ${field.nullable ? "data-nullable='true'" : ""}>${escapeHtml(currentValue ?? "")}</textarea>`;
+  } else {
+    const inputType = field.type || "text";
+    control = `<input class="input" name="${escapeHtml(field.name)}" type="${escapeHtml(inputType)}" ${commonAttrs}
+      value="${escapeHtml(currentValue ?? (mode === "create" ? field.defaultValue ?? "" : ""))}"
+      ${field.nullable ? "data-nullable='true'" : ""}
+      ${inputType === "number" ? 'step="1"' : ""}>`;
+  }
+  return `<label class="field ${field.type === "textarea" ? "field-full" : ""}">
+    <span class="field-label">${escapeHtml(field.label)}${required ? " *" : ""}</span>
+    ${control}
+    ${field.hint ? `<span class="field-hint">${escapeHtml(field.hint)}</span>` : ""}
+  </label>`;
+}
+
+async function openRecordForm(mode, record = null) {
+  const key = currentResource;
+  const config = resources[key];
+  if (!config || !canWrite(key, mode === "create" ? "create" : "update")) return;
+  const root = document.querySelector("#modal-root");
+  root.innerHTML = `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <header class="modal-header">
+          <div><span class="eyebrow">${mode === "create" ? "NOVO REGISTRO" : "EDITAR REGISTRO"}</span><h2 id="modal-title">${mode === "create" ? "Cadastrar" : "Editar"} ${escapeHtml(config.singular)}</h2><p>Campos marcados com * são obrigatórios.</p></div>
+          <button class="icon-button" type="button" data-close-modal aria-label="Fechar">×</button>
+        </header>
+        <form id="record-form" class="modal-form">
+          <div class="form-grid"><div class="loading-state"><span class="spinner"></span>Preparando formulário...</div></div>
+          <div class="modal-actions"><button class="button button-secondary" type="button" data-close-modal>Cancelar</button><button class="button button-primary" type="submit">${mode === "create" ? "Cadastrar" : "Salvar alterações"}</button></div>
+        </form>
+      </section>
+    </div>`;
+  root.querySelectorAll("[data-close-modal]").forEach((button) => button.addEventListener("click", closeModal));
+  root.querySelector("[data-modal-backdrop]").addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) closeModal();
+  });
+
+  const fields = await Promise.all(config.fields.map((field) => renderField(field, record, mode)));
+  const form = root.querySelector("#record-form");
+  if (!form) return;
+  form.querySelector(".form-grid").innerHTML = fields.filter(Boolean).join("");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("[type='submit']");
+    button.disabled = true;
+    button.textContent = "Salvando...";
+    const payload = {};
+    for (const field of config.fields) {
+      if (currentUser.perfil === "aluno" && field.owner) continue;
+      const input = form.elements.namedItem(field.name);
+      if (!input) continue;
+      const rawValue = input.value.trim();
+      if (!rawValue) {
+        if (mode === "edit" && field.nullable && field.name !== "senha") payload[field.name] = null;
+        continue;
+      }
+      payload[field.name] = field.type === "number" || field.ref ? Number(rawValue) : rawValue;
+    }
+    try {
+      const path = mode === "create" ? `/${key}` : `/${key}/${encodeURIComponent(record[config.id])}`;
+      await request(path, { method: mode === "create" ? "POST" : "PATCH", body: payload });
+      closeModal();
+      showToast(mode === "create" ? "Registro cadastrado." : "Alterações salvas.");
+      await loadResourceRows();
+    } catch (error) {
+      showToast(error.message, true);
+      button.disabled = false;
+      button.textContent = mode === "create" ? "Cadastrar" : "Salvar alterações";
+    }
+  });
+}
+
+function showRecordDetails(record, config) {
+  const root = document.querySelector("#modal-root");
+  const entries = Object.entries(record);
+  root.innerHTML = `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <header class="modal-header"><div><span class="eyebrow">DETALHES</span><h2 id="modal-title">${escapeHtml(config.singular)}</h2></div><button class="icon-button" type="button" data-close-modal aria-label="Fechar">×</button></header>
+        <div class="modal-form"><div class="form-grid">
+          ${entries.map(([key, value]) => `<div class="field"><span class="field-label">${escapeHtml(fieldLabel(config, key))}</span><span class="input">${escapeHtml(formatValue(value, key))}</span></div>`).join("")}
+        </div><div class="modal-actions"><button class="button button-secondary" type="button" data-close-modal>Fechar</button></div></div>
+      </section>
+    </div>`;
+  root.querySelectorAll("[data-close-modal]").forEach((button) => button.addEventListener("click", closeModal));
+  root.querySelector("[data-modal-backdrop]").addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) closeModal();
+  });
+}
+
+function closeModal() {
+  document.querySelector("#modal-root").innerHTML = "";
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closeModal();
+    closeSidebar();
+  }
+});
+
+document.querySelector("#logout-button").addEventListener("click", () => {
+  clearSession();
+  showAuth();
+  setAuthMode("login");
+});
+
+async function restoreSession() {
+  if (!accessToken) {
+    showAuth();
+    setAuthMode("login");
+    return;
+  }
+  try {
+    currentUser = await request("/auth/me");
+    authScreen.classList.add("is-hidden");
+    appScreen.classList.remove("is-hidden");
+    document.querySelector("#user-name").textContent = currentUser.nome_usuario;
+    document.querySelector("#user-role").textContent = currentUser.perfil;
+    document.querySelector("#user-avatar").textContent = currentUser.nome_usuario.trim().charAt(0).toUpperCase() || "U";
+    buildNavigation();
+    await showDashboard();
+  } catch {
+    clearSession();
+    showAuth();
+    setAuthMode("login");
+  }
+}
+
+setAuthMode("login");
+restoreSession();
