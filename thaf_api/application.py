@@ -10,9 +10,9 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from database import SessionLocal
-from init_db import initialize_database
 from thaf_api.auth import initialize_bootstrap_token, router as auth_router
+from thaf_api.core.database import SessionLocal
+from thaf_api.core.initialization import initialize_database
 from thaf_api.dashboard import router as dashboard_router
 from thaf_api.resources import RESOURCES, make_resource_router, reference_router
 from thaf_api.security import get_session

@@ -12,7 +12,13 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import EmailMfaChallenge, LogAuditoria, Perfil, TentativaLogin, Usuario
+from thaf_api.models import (
+    EmailMfaChallenge,
+    LogAuditoria,
+    Perfil,
+    TentativaLogin,
+    Usuario,
+)
 from thaf_api.schemas import (
     BootstrapRequest,
     LoginRequest,

@@ -2,8 +2,8 @@ from logging.config import fileConfig
 
 from alembic import context
 
-from database import Base, engine
-import models  # noqa: F401
+from thaf_api.core.database import Base, engine
+import thaf_api.models  # noqa: F401
 
 
 config = context.config

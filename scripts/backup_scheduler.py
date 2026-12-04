@@ -8,7 +8,7 @@ from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from backup_db import create_backup
+from scripts.backup_db import create_backup
 
 
 logger = logging.getLogger("thaf.backup_scheduler")

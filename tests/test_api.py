@@ -4,9 +4,9 @@ import bcrypt
 import pytest
 from sqlalchemy import inspect, select
 
-from database import Base, SessionLocal, engine
-from init_db import initialize_database
-from models import (
+from thaf_api.core.database import Base, SessionLocal, engine
+from thaf_api.core.initialization import initialize_database
+from thaf_api.models import (
     AlertaEstoque,
     CalendarioPreventivo,
     EmailMfaChallenge,

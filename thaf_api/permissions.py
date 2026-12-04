@@ -1,7 +1,7 @@
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from models import (
+from thaf_api.models import (
     AlertaEstoque,
     CalendarioPreventivo,
     ItemAlmoxarifado,

@@ -11,8 +11,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from database import SessionLocal
-from models import LogAuditoria, Perfil, Usuario
+from thaf_api.core.database import SessionLocal
+from thaf_api.models import LogAuditoria, Perfil, Usuario
 
 
 ACCESS_TOKEN_MINUTES = 30

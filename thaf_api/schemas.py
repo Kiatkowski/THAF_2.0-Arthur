@@ -11,7 +11,7 @@ from pydantic import (
 from sqlalchemy.inspection import inspect
 from sqlalchemy.orm import Mapped
 
-from models import (
+from thaf_api.models import (
     ItemAlmoxarifado,
     OrdemServico,
     Perfil,

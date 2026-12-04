@@ -9,7 +9,7 @@ TEST_DATABASE = Path(tempfile.gettempdir()) / f"thaf-tests-{os.getpid()}.sqlite"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DATABASE.as_posix()}"
 os.environ["JWT_SECRET_KEY"] = "tests-only-secret-key-with-at-least-32-characters"
 
-from database import Base, engine
+from thaf_api.core.database import Base, engine
 from main import app
 from sqlalchemy import inspect, text
 from starlette.testclient import TestClient

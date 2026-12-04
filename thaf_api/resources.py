@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.inspection import inspect
 from sqlalchemy.orm import Session
 
-from models import (
+from thaf_api.models import (
     AlertaEstoque,
     CalendarioPreventivo,
     ItemAlmoxarifado,

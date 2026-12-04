@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from models import (
+from thaf_api.models import (
     AlertaEstoque,
     CalendarioPreventivo,
     Maquina,

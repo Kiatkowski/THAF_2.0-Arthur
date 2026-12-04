@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from backup_db import create_backup, verify_backup
-from backup_scheduler import upload_backup_to_s3
+from scripts.backup_db import create_backup, verify_backup
+from scripts.backup_scheduler import upload_backup_to_s3
 
 
 def test_sqlite_backup_is_readable_and_prunes_only_old_generated_files(tmp_path):

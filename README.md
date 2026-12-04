@@ -18,7 +18,7 @@ PostgreSQL e MySQL do Aiven via `DATABASE_URL`.
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python init_db.py
+python -m scripts.init_db
 
 $env:JWT_SECRET_KEY = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
 python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
@@ -30,7 +30,7 @@ python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python init_db.py
+python -m scripts.init_db
 
 export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
 python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
@@ -146,9 +146,9 @@ geram registros de auditoria.
 
 ## Banco de dados
 
-O esquema é controlado pelo Alembic. `python init_db.py` aplica as migrações e
-cadastra os quatro perfis padrão sem duplicá-los; a aplicação também inicializa
-o esquema ao iniciar. Ao encontrar um banco legado sem histórico de migrações,
+O esquema é controlado pelo Alembic. `python -m scripts.init_db` aplica as
+migrações e cadastra os quatro perfis padrão sem duplicá-los; a aplicação também
+inicializa o esquema ao iniciar. Ao encontrar um banco legado sem histórico de migrações,
 o inicializador valida as colunas, preserva os registros existentes, cria as
 tabelas que faltam e registra a versão atual. Se detectar colunas ausentes,
 interrompe a inicialização para evitar uma migração implícita insegura.
@@ -159,7 +159,7 @@ aplicação. Exemplo no PowerShell:
 
 ```powershell
 $env:DATABASE_URL = "postgresql+psycopg://usuario:senha@localhost:5432/thaf"
-python init_db.py
+python -m scripts.init_db
 python -m uvicorn main:app --reload
 ```
 
@@ -172,7 +172,7 @@ ativa TLS com validação do certificado:
 ```powershell
 $env:DATABASE_URL = "mysql://avnadmin:<senha-url-encoded>@<host>:15574/ctw_manutencao?ssl-mode=REQUIRED"
 $env:DATABASE_SSL_CA = (Resolve-Path .\aiven-ca.pem).Path
-python init_db.py
+python -m scripts.init_db
 python -m uvicorn main:app --reload
 ```
 
@@ -209,7 +209,7 @@ os registros de auditoria existentes.
 Crie um backup manual com:
 
 ```powershell
-python backup_db.py
+python -m scripts.backup_db
 ```
 
 Por padrão, arquivos são gravados em `backups/` e mantidos por 30 dias. Ajuste
@@ -221,11 +221,39 @@ painel Aiven.
 Verifique um backup existente sem alterar o banco em uso:
 
 ```powershell
-python backup_db.py --verify-existing backups\thaf_backup_YYYYMMDDTHHMMSSffffffZ.sqlite
+python -m scripts.backup_db --verify-existing backups\thaf_backup_YYYYMMDDTHHMMSSffffffZ.sqlite
 ```
 
 Para agendamento local de backups SQLite/PostgreSQL, use o Agendador de Tarefas
 do Windows ou cron. O Compose para Aiven não executa um worker de backup local.
+
+## Deploy no Railway
+
+O serviço pode usar o `Dockerfile` da raiz; o Railway o detecta e injeta a
+variável `PORT`, que o servidor já utiliza. Conecte o repositório ao Railway
+pela interface dele e configure as variáveis no painel do serviço, sem colocar
+valores secretos no Git:
+
+- `APP_ENV=production`
+- `DATABASE_URL`: URI do MySQL Aiven com `ssl-mode=REQUIRED` e senha URL-encoded
+  com pelo menos 32 caracteres.
+- `DATABASE_SSL_CA_PEM`: conteúdo completo do certificado CA do Aiven. No Railway,
+  use o valor multilinha e deixe `DATABASE_SSL_CA` vazio; esse último é o caminho
+  de arquivo usado pelo Docker Compose.
+- `JWT_SECRET_KEY`: gere localmente com
+  `python -c "import secrets; print(secrets.token_hex(32))"`.
+- `ALLOWED_HOSTS`: domínio público exato do serviço, sem `https://` e sem `*`.
+- `SMTP_HOST`, `SMTP_FROM` e `SMTP_PORT`; configure `SMTP_USERNAME` e
+  `SMTP_PASSWORD` se o provedor exigir autenticação.
+
+Gere o domínio público nas configurações de rede do Railway e use esse hostname
+em `ALLOWED_HOSTS`. Deixe `CORS_ORIGINS` vazio quando a interface e a API forem
+servidas pelo mesmo domínio. Configure `/health` como health check do serviço;
+esse endpoint também verifica a conexão com o banco. O Aiven precisa aceitar
+conexões originadas do Railway.
+
+O deploy precisa ser iniciado e receber as variáveis pelo painel da sua conta
+Railway. Não compartilhe `.env`, senha do banco, JWT ou credenciais SMTP no chat.
 
 ## Produção com Docker
 
@@ -268,9 +296,9 @@ docker compose logs api
 ```
 
 O CORS fica desativado por padrão porque interface e API usam a mesma origem.
-Em produção, a API exige PostgreSQL, chave JWT de pelo menos 32 caracteres e
-senha do banco também com pelo menos 32 caracteres, além de `ALLOWED_HOSTS`
-explícitos; a documentação interativa fica desativada. Para uma origem web
+Em produção, a API exige PostgreSQL ou MySQL, chave JWT e senha do banco com
+pelo menos 32 caracteres, além de `ALLOWED_HOSTS` explícitos; a documentação
+interativa fica desativada. Para uma origem web
 separada, configure apenas origens HTTPS em `CORS_ORIGINS`. As respostas incluem
 cabeçalhos contra MIME sniffing e enquadramento; em produção há CSP e HSTS em
 HTTPS, e respostas da API não são armazenadas em cache.
@@ -308,8 +336,15 @@ python -m pytest
 Os testes usam um banco SQLite temporário. O workflow do GitHub valida as
 migrações em PostgreSQL, testa a restauração de um backup PostgreSQL descartável,
 executa os testes e audita as dependências. A API está modularizada em
-`thaf_api/` (autenticação, segurança, permissões, schemas, recursos e aplicação);
-`main.py` permanece como ponto de entrada compatível com `uvicorn main:app`.
+`thaf_api/` (autenticação, segurança, permissões, schemas, recursos e aplicação).
+O banco e a inicialização ficam em `thaf_api/core/`; os modelos SQLAlchemy ficam
+em `thaf_api/models/`, separados por domínio: identidade, auditoria, estoque,
+manutenção e autenticação. Comandos operacionais ficam em `scripts/` e são
+executados como módulos, por exemplo `python -m scripts.init_db`. `main.py`
+permanece como ponto de entrada compatível com `uvicorn main:app`.
+
+As configurações locais (`.env`, certificado CA e banco SQLite) e caches são
+ocultados no Explorer do VS Code pelo workspace; eles permanecem no disco.
 
 Configure `CORS_ORIGINS` com origens separadas por vírgula somente quando o
 frontend for servido por uma origem diferente. Por padrão, CORS fica desativado.

@@ -23,8 +23,13 @@ def _engine_configuration(database_url: str) -> tuple[URL, dict[str, Any]]:
             if str(ssl_mode).upper() != "REQUIRED":
                 raise ValueError("MySQL aceita somente ssl-mode=REQUIRED.")
             ca_file = os.getenv("DATABASE_SSL_CA") or None
+            ca_pem = os.getenv("DATABASE_SSL_CA_PEM") or None
+            if ca_file and ca_pem:
+                raise ValueError(
+                    "Configure somente DATABASE_SSL_CA ou DATABASE_SSL_CA_PEM."
+                )
             engine_options["connect_args"] = {
-                "ssl": ssl.create_default_context(cafile=ca_file)
+                "ssl": ssl.create_default_context(cafile=ca_file, cadata=ca_pem)
             }
         url = url.set(query=query)
 
@@ -52,6 +57,6 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 
 def create_db() -> None:
-    import models  # noqa: F401
+    import thaf_api.models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)

@@ -3,6 +3,7 @@ const TOKEN_KEY = "thaf_token";
 const PAGE_SIZE = 20;
 const STUDENT_EMAIL_DOMAIN = "estudante.sesisenai.org.br";
 const STUDENT_EMAIL_ERROR = `Apenas perfis do SENAI podem acessar. Use um e-mail @${STUDENT_EMAIL_DOMAIN}.`;
+const BRAZIL_TIME_ZONE = "America/Sao_Paulo";
 const valueDescriptions = {
   prioridade_ss: {
     Baixa: "Pode ser planejada sem impacto imediato na operação.",
@@ -91,18 +92,17 @@ const resources = {
   maquinas: {
     title: "Máquinas",
     singular: "máquina",
-    description: "Equipamentos, identificação e situação operacional.",
+    description: "Equipamentos, identificação e datas de manutenção.",
     icon: "⚙",
     id: "id_maquina",
     primary: "tag_maquina",
-    columns: ["tag_maquina", "nome_maquina", "setor_id", "ultima_manutencao", "status_vivo"],
+    columns: ["tag_maquina", "nome_maquina", "setor_id", "ultima_manutencao"],
     dateField: "ultima_manutencao",
     fieldLabels: { ultima_manutencao: "Data da última manutenção" },
     fields: [
       { name: "tag_maquina", label: "TAG", required: true, maxLength: 20 },
       { name: "nome_maquina", label: "Nome da máquina", required: true, maxLength: 100 },
       { name: "setor_id", label: "Setor", ref: "setores", refValue: "id_setor", refLabel: "nome_setor", required: true },
-      { name: "status_vivo", label: "Status", type: "select", options: ["Operando", "Manutenção", "Parado", "Crítico"], required: true },
     ],
   },
   itens_almoxarifado: {
@@ -129,12 +129,11 @@ const resources = {
     icon: "◉",
     id: "id_alerta",
     primary: "mensagem_alerta",
-    columns: ["item_id", "mensagem_alerta", "status", "criado_em"],
+    columns: ["item_id", "mensagem_alerta", "criado_em"],
     dateField: "criado_em",
     fields: [
       { name: "item_id", label: "Item", ref: "itens_almoxarifado", refValue: "id_ferramenta", refLabel: "nome_ferramenta", required: true },
       { name: "mensagem_alerta", label: "Mensagem", required: true, maxLength: 255 },
-      { name: "status", label: "Status", type: "select", options: ["Pendente", "Resolvido"], required: true },
     ],
   },
   registros_quebra: {
@@ -170,7 +169,6 @@ const resources = {
       { name: "descricao_problema", label: "Descrição do problema", type: "textarea", required: true },
       { name: "prioridade_ss", label: "Prioridade", type: "select", options: ["Baixa", "Média", "Alta"], descriptions: valueDescriptions.prioridade_ss, required: true, defaultValue: "Média" },
       { name: "tipo_manutencao", label: "Tipo de manutenção", type: "select", options: ["Corretiva", "Preventiva", "Preditiva"], descriptions: valueDescriptions.tipo_manutencao, required: true, defaultValue: "Corretiva" },
-      { name: "status", label: "Status", type: "select", options: ["Aberta", "Em Análise", "Aguardando Peças", "Execução", "Validação", "Concluída"], required: true, defaultValue: "Aberta" },
     ],
   },
   ordens_servico: {
@@ -210,7 +208,6 @@ const resources = {
       { name: "professor_responsavel_id", label: "Professor responsável", ref: "usuarios", refRole: "professor", refValue: "id_usuario", refLabel: "nome_usuario", required: true },
       { name: "turma_id", label: "Turma", ref: "turmas", refValue: "id_turma", refLabel: "codigo_turma", nullable: true },
       { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", nullable: true },
-      { name: "status", label: "Status", type: "select", options: ["Não Visualizado", "Em Análise", "Pedido em Andamento", "Entregue"], required: true, defaultValue: "Não Visualizado" },
       { name: "especificacao_tecnica", label: "Especificação técnica", type: "textarea", required: true },
       { name: "quantidade_solicitacao", label: "Quantidade", type: "number", min: 1, required: true, defaultValue: 1 },
       { name: "justificativa_solicitacao", label: "Justificativa", type: "textarea", required: true },
@@ -227,7 +224,7 @@ const resources = {
     icon: "▧",
     id: "id_calendario",
     primary: "titulo_calendario",
-    columns: ["titulo_calendario", "maquina_id", "frequencia_calendario", "data_proxima_execucao", "status"],
+    columns: ["titulo_calendario", "maquina_id", "frequencia_calendario", "data_proxima_execucao"],
     dateField: "data_proxima_execucao",
     fields: [
       { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", required: true },
@@ -237,7 +234,6 @@ const resources = {
       { name: "descricao_calendario", label: "Descrição", type: "textarea", nullable: true },
       { name: "frequencia_calendario", label: "Frequência", type: "select", options: ["Diária", "Semanal", "Quinzenal", "Mensal", "Semestral", "Anual"], required: true },
       { name: "data_proxima_execucao", label: "Próxima execução", type: "date", required: true },
-      { name: "status", label: "Status", type: "select", options: ["Agendada", "Em Execução", "Concluída", "Atrasada", "Cancelada"], required: true, defaultValue: "Agendada" },
     ],
   },
   perfis: {
@@ -282,6 +278,9 @@ let currentFilters = {};
 let authMode = "login";
 let pendingMfaChallenge = null;
 let searchTimer = null;
+const today = new Date();
+let calendarMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+let calendarRenderSequence = 0;
 
 const authScreen = document.querySelector("#auth-screen");
 const appScreen = document.querySelector("#app-screen");
@@ -620,19 +619,34 @@ function humanize(value) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function parseApiTimestamp(value) {
+  const timestamp = String(value).trim().replace(" ", "T");
+  const hasTimeZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp);
+  return new Date(hasTimeZone ? timestamp : `${timestamp}Z`);
+}
+
+function formatDateOnly(value) {
+  const date = new Date(`${String(value).slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(date.valueOf())) return null;
+  return date.toLocaleDateString("pt-BR", { timeZone: BRAZIL_TIME_ZONE });
+}
+
 function formatValue(value, fieldName = "") {
   if (value === null || value === undefined || value === "") return "—";
   if (fieldName === "ultima_manutencao" && /^\d{4}-\d{2}-\d{2}/.test(String(value))) {
-    const date = new Date(`${String(value).slice(0, 10)}T12:00:00`);
-    if (!Number.isNaN(date.valueOf())) return date.toLocaleDateString("pt-BR");
+    const date = parseApiTimestamp(value);
+    if (!Number.isNaN(date.valueOf())) {
+      return date.toLocaleDateString("pt-BR", { timeZone: BRAZIL_TIME_ZONE });
+    }
   }
   if (fieldName.includes("criado_em") || fieldName.includes("atualizado_em")) {
-    const date = new Date(value);
-    if (!Number.isNaN(date.valueOf())) return date.toLocaleString("pt-BR");
+    const date = parseApiTimestamp(value);
+    if (!Number.isNaN(date.valueOf())) {
+      return date.toLocaleString("pt-BR", { timeZone: BRAZIL_TIME_ZONE });
+    }
   }
   if (fieldName.startsWith("data_") && /^\d{4}-\d{2}-\d{2}/.test(String(value))) {
-    const date = new Date(`${String(value).slice(0, 10)}T12:00:00`);
-    if (!Number.isNaN(date.valueOf())) return date.toLocaleDateString("pt-BR");
+    return formatDateOnly(value) || String(value);
   }
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
@@ -640,9 +654,7 @@ function formatValue(value, fieldName = "") {
 
 function badgeClass(value) {
   const normalized = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  if (/(crit|parado|atras|pendente)/.test(normalized)) return "badge-danger";
-  if (/(analise|aguardando|execucao|manutencao)/.test(normalized)) return "badge-warn";
-  if (/(operando|conclu|resolvido|entregue|agendada)/.test(normalized)) return "badge";
+  if (/crit/.test(normalized)) return "badge-danger";
   return "badge-neutral";
 }
 
@@ -654,8 +666,8 @@ function renderCell(value, name, relationshipLabels = {}) {
     formattedValue = value ? "Sim" : "Não";
   }
   const formatted = formatValue(formattedValue, name);
-  const badge = name === "status" || name === "status_vivo" || name === "prioridade_ss"
-    || name === "tipo_manutencao" || name === "criticidade_os" || name === "sucesso"
+  const badge = name === "prioridade_ss" || name === "tipo_manutencao"
+    || name === "criticidade_os" || name === "sucesso"
     ? `<span class="badge ${badgeClass(formattedValue)}">${escapeHtml(formatted)}</span>`
     : escapeHtml(formatted);
   const description = valueDescriptions[name]?.[String(value)];
@@ -705,18 +717,8 @@ async function showDashboard() {
       <div><span class="eyebrow">SEU ESPAÇO DE TRABALHO</span><h1>Olá, ${escapeHtml(currentUser.nome_usuario.split(" ")[0])}.</h1><p>Acompanhe os principais indicadores da operação.</p></div>
       <span class="badge">Atualizado agora</span>
     </div>
-    <div id="dashboard-stats" class="stat-grid">${Array.from({ length: 4 }, () => `<div class="stat-card"><div class="loading-state"><span class="spinner"></span></div></div>`).join("")}</div>
-    <div class="dashboard-grid">
-      <section class="panel">
-        <div class="panel-heading"><div><h2>Solicitações por status</h2><p>Visão geral das solicitações de serviço</p></div><button class="panel-link" type="button" data-nav="solicitacoes_servico">Ver solicitações →</button></div>
-        <div id="request-chart" class="chart-area"><div class="loading-state"><span class="spinner"></span></div></div>
-      </section>
-      <section class="panel">
-        <div class="panel-heading"><div><h2>Máquinas</h2><p>Situação operacional cadastrada</p></div><button class="panel-link" type="button" data-nav="maquinas">Ver máquinas →</button></div>
-        <div id="machine-status" class="status-list"><div class="loading-state"><span class="spinner"></span></div></div>
-      </section>
-    </div>
-    <section class="panel" style="margin-top:16px">
+    <div id="dashboard-stats" class="stat-grid">${Array.from({ length: 2 }, () => `<div class="stat-card"><div class="loading-state"><span class="spinner"></span></div></div>`).join("")}</div>
+    <section class="panel">
       <div class="panel-heading"><div><h2>Solicitações recentes</h2><p>Últimos registros de serviço</p></div><button class="panel-link" type="button" data-nav="solicitacoes_servico">Abrir módulo →</button></div>
       <div id="recent-requests"><div class="loading-state"><span class="spinner"></span></div></div>
     </section>
@@ -729,9 +731,7 @@ async function showDashboard() {
     const summary = await request("/dashboard");
     const stats = [
       { title: "Máquinas cadastradas", value: summary.machine_count, note: "Ativos registrados", icon: "⚙" },
-      { title: "Solicitações abertas", value: summary.open_request_count, note: `De ${summary.request_count} solicitações`, icon: "☷" },
-      { title: "Alertas pendentes", value: summary.pending_alert_count, note: "Itens que precisam de atenção", icon: "◉" },
-      { title: "Preventivas ativas", value: summary.active_preventive_count, note: "No calendário preventivo", icon: "▧" },
+      { title: "Solicitações registradas", value: summary.request_count, note: "Registros de serviço", icon: "☷" },
     ];
     document.querySelector("#dashboard-stats").innerHTML = stats.map((stat) => `
       <article class="stat-card">
@@ -739,8 +739,6 @@ async function showDashboard() {
         <strong class="stat-value">${stat.value}</strong><span class="stat-note">${escapeHtml(stat.note)}</span>
       </article>
     `).join("");
-    renderRequestChart(summary.request_status_counts);
-    renderMachineStatus(summary.machine_status_counts);
     const labels = await loadRelationshipLabels(resources.solicitacoes_servico);
     document.querySelector("#recent-requests").innerHTML = makeTable(
       summary.recent_requests,
@@ -753,28 +751,6 @@ async function showDashboard() {
   }
 }
 
-function renderRequestChart(statusCounts) {
-  const states = ["Aberta", "Em Análise", "Aguardando Peças", "Execução", "Validação", "Concluída"];
-  const counts = states.map((state) => statusCounts[state] || 0);
-  const max = Math.max(1, ...counts);
-  document.querySelector("#request-chart").innerHTML = states.map((state, index) => `
-    <div class="chart-column">
-      <span class="chart-value">${counts[index]}</span>
-      <div class="chart-track"><div class="chart-bar" style="height:${Math.max(4, (counts[index] / max) * 100)}%"></div></div>
-      <span class="chart-label" title="${escapeHtml(state)}">${escapeHtml(state)}</span>
-    </div>
-  `).join("");
-}
-
-function renderMachineStatus(statusCounts) {
-  const states = ["Operando", "Manutenção", "Parado", "Crítico"];
-  document.querySelector("#machine-status").innerHTML = states.map((state) => {
-    const count = statusCounts[state] || 0;
-    const tone = state === "Crítico" || state === "Parado" ? "danger" : state === "Manutenção" ? "warning" : "";
-    return `<div class="status-row"><span class="status-dot ${tone}"></span><span>${escapeHtml(state)}</span><strong class="status-count">${count}</strong></div>`;
-  }).join("");
-}
-
 async function getCollection(resource, offset = 0, query = "", limit = PAGE_SIZE, filters = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (query.trim()) params.set("q", query.trim());
@@ -784,12 +760,12 @@ async function getCollection(resource, offset = 0, query = "", limit = PAGE_SIZE
   return request(`/${resource}?${params.toString()}`);
 }
 
-async function getAllCollection(resource) {
+async function getAllCollection(resource, query = "", filters = {}) {
   const items = [];
   let offset = 0;
   let total = 0;
   do {
-    const result = await getCollection(resource, offset, "", 100);
+    const result = await getCollection(resource, offset, query, 100, filters);
     items.push(...result.items);
     total = result.total;
     if (!result.items.length && offset < total) {
@@ -863,10 +839,11 @@ async function renderResource() {
   const config = resources[key];
   if (!config) return;
   updateNavigation(key);
+  if (key === "calendario_preventivo") {
+    await renderPreventiveCalendar(config);
+    return;
+  }
   const allowCreate = canWrite(key, "create");
-  const statusField = ["solicitacoes_servico", "solicitacoes_compras"].includes(key)
-    ? null
-    : config.fields.find((field) => ["status", "status_vivo"].includes(field.name));
   const dateLabels = {
     criado_em: "Data de criação",
     ultima_manutencao: "Data da última manutenção",
@@ -874,14 +851,6 @@ async function renderResource() {
     data_proxima_execucao: "Data próxima da execução",
   };
   const filterControls = [
-    statusField?.options ? `
-      <label class="filter-field">
-        <span>Status</span>
-        <select id="status-filter" class="select">
-          <option value="">Todos</option>
-          ${statusField.options.map((option) => `<option value="${escapeHtml(option)}" ${currentFilters.status === option ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}
-        </select>
-      </label>` : "",
     key === "usuarios" ? `
       <label class="filter-field">
         <span>Perfil</span>
@@ -921,7 +890,6 @@ async function renderResource() {
   });
   const updateFilters = () => {
     currentFilters = {
-      status: pageContent.querySelector("#status-filter")?.value || "",
       profile_id: pageContent.querySelector("#profile-filter")?.value || "",
       date_from: pageContent.querySelector("#date-from-filter")?.value || "",
       date_to: pageContent.querySelector("#date-to-filter")?.value || "",
@@ -929,7 +897,7 @@ async function renderResource() {
     currentOffset = 0;
     loadResourceRows();
   };
-  pageContent.querySelectorAll("#status-filter, #profile-filter, #date-from-filter, #date-to-filter")
+  pageContent.querySelectorAll("#profile-filter, #date-from-filter, #date-to-filter")
     .forEach((input) => input.addEventListener("change", updateFilters));
   if (key === "usuarios") {
     try {
@@ -946,6 +914,138 @@ async function renderResource() {
   }
   pageContent.querySelector("[data-action='create']")?.addEventListener("click", () => openRecordForm("create"));
   await loadResourceRows();
+}
+
+function dateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+async function renderPreventiveCalendar(config) {
+  const allowCreate = canWrite("calendario_preventivo", "create");
+  pageContent.innerHTML = `
+    <div class="page-heading">
+      <div><span class="eyebrow">PLANEJAMENTO</span><h1>${escapeHtml(config.title)}</h1><p>${escapeHtml(config.description)}</p></div>
+      <div class="calendar-heading-actions">
+        <div class="calendar-navigation" aria-label="Navegação do calendário">
+          <button class="button button-secondary" type="button" data-calendar-month="previous" aria-label="Mês anterior">‹</button>
+          <button class="button button-secondary" type="button" data-calendar-month="today">Hoje</button>
+          <button class="button button-secondary" type="button" data-calendar-month="next" aria-label="Próximo mês">›</button>
+        </div>
+        ${allowCreate ? `<button class="button button-primary" type="button" data-action="create"><span>＋</span> ${escapeHtml(newRecordLabel("calendario_preventivo"))}</button>` : ""}
+      </div>
+    </div>
+    <section class="calendar-panel" aria-label="Calendário de manutenções preventivas">
+      <div class="calendar-month-heading"><h2 id="calendar-month-label"></h2></div>
+      <div class="calendar-scroll">
+        <div class="calendar-weekdays" aria-hidden="true">
+          ${["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((day) => `<div>${day}</div>`).join("")}
+        </div>
+        <div id="calendar-days" class="calendar-days">
+          <div class="calendar-loading"><span class="spinner"></span>Carregando atividades...</div>
+        </div>
+      </div>
+    </section>
+  `;
+  pageContent.querySelector("[data-action='create']")?.addEventListener("click", () => openRecordForm("create"));
+  pageContent.querySelectorAll("[data-calendar-month]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.dataset.calendarMonth === "today") {
+        const now = new Date();
+        calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      } else {
+        const monthOffset = button.dataset.calendarMonth === "next" ? 1 : -1;
+        calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + monthOffset, 1);
+      }
+      renderCalendarMonth();
+    });
+  });
+  await renderCalendarMonth();
+}
+
+async function renderCalendarMonth() {
+  const renderSequence = ++calendarRenderSequence;
+  const monthLabel = document.querySelector("#calendar-month-label");
+  const daysContainer = document.querySelector("#calendar-days");
+  if (!monthLabel || !daysContainer) return;
+
+  const monthDate = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 15);
+  monthLabel.textContent = monthDate.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  daysContainer.innerHTML = `<div class="calendar-loading"><span class="spinner"></span>Carregando atividades...</div>`;
+
+  const firstOfMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
+  const firstWeekdayOffset = (firstOfMonth.getDay() + 6) % 7;
+  const gridStart = new Date(firstOfMonth.getFullYear(), firstOfMonth.getMonth(), 1 - firstWeekdayOffset);
+  const gridEnd = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + 41);
+  const startKey = dateKey(gridStart);
+  const endKey = dateKey(gridEnd);
+
+  try {
+    const [items, relationshipLabels] = await Promise.all([
+      getAllCollection("calendario_preventivo", "", { date_from: startKey, date_to: endKey }),
+      loadRelationshipLabels(resources.calendario_preventivo),
+    ]);
+    if (
+      renderSequence !== calendarRenderSequence
+      || currentResource !== "calendario_preventivo"
+      || !document.querySelector("#calendar-days")
+    ) return;
+
+    const itemsByDate = new Map();
+    for (const item of items) {
+      const key = String(item.data_proxima_execucao || "").slice(0, 10);
+      if (!itemsByDate.has(key)) itemsByDate.set(key, []);
+      itemsByDate.get(key).push(item);
+    }
+
+    const todayKey = dateKey(new Date());
+    const canEdit = canWrite("calendario_preventivo", "update");
+    const canDelete = canWrite("calendario_preventivo", "delete");
+    const cells = Array.from({ length: 42 }, (_, index) => {
+      const day = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index);
+      const key = dateKey(day);
+      const dayItems = itemsByDate.get(key) || [];
+      const classes = [
+        "calendar-day",
+        day.getMonth() !== calendarMonth.getMonth() ? "is-outside-month" : "",
+        key === todayKey ? "is-today" : "",
+      ].filter(Boolean).join(" ");
+      const events = dayItems.map((item) => {
+        const id = item[resources.calendario_preventivo.id];
+        const title = item.titulo_calendario || resources.calendario_preventivo.singular;
+        const machine = relationshipLabels.maquina_id?.[String(item.maquina_id)] ?? `Máquina #${item.maquina_id}`;
+        return `
+          <div class="calendar-event">
+            <button class="calendar-event-main" type="button" data-calendar-action="${canEdit ? "edit" : "view"}" data-id="${escapeHtml(id)}" aria-label="${escapeHtml(`${canEdit ? "Editar" : "Ver"} ${title}, ${machine}`)}">
+              <span>${escapeHtml(title)}</span><small>${escapeHtml(machine)}</small>
+            </button>
+            ${canDelete ? `<button class="calendar-event-delete" type="button" data-calendar-action="delete" data-id="${escapeHtml(id)}" aria-label="${escapeHtml(`Excluir ${title}`)}">×</button>` : ""}
+          </div>`;
+      }).join("");
+      return `
+        <div class="${classes}">
+          <span class="calendar-day-number">${day.getDate()}</span>
+          <div class="calendar-event-list">${events}</div>
+        </div>`;
+    }).join("");
+    daysContainer.innerHTML = cells;
+    daysContainer.querySelectorAll("[data-calendar-action]").forEach((button) => {
+      button.addEventListener("click", () => handleRowAction(button.dataset.calendarAction, button.dataset.id));
+    });
+  } catch (error) {
+    if (renderSequence !== calendarRenderSequence || currentResource !== "calendario_preventivo") return;
+    daysContainer.innerHTML = `<div class="empty-state calendar-error">Não foi possível carregar o calendário: ${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function refreshCurrentResource() {
+  if (currentResource === "calendario_preventivo") {
+    await renderCalendarMonth();
+  } else {
+    await loadResourceRows();
+  }
 }
 
 async function loadResourceRows() {
@@ -1002,7 +1102,7 @@ async function handleRowAction(action, id) {
     try {
       await request(`/${key}/${encodeURIComponent(id)}`, { method: "DELETE" });
       showToast("Registro removido.");
-      await loadResourceRows();
+      await refreshCurrentResource();
     } catch (error) {
       showToast(error.message, true);
     }
@@ -1166,9 +1266,13 @@ async function openRecordForm(mode, record = null) {
     try {
       const path = mode === "create" ? `/${key}` : `/${key}/${encodeURIComponent(record[config.id])}`;
       await request(path, { method: mode === "create" ? "POST" : "PATCH", body: payload });
+      if (key === "calendario_preventivo" && payload.data_proxima_execucao) {
+        const [year, month] = payload.data_proxima_execucao.split("-").map(Number);
+        calendarMonth = new Date(year, month - 1, 1);
+      }
       closeModal();
       showToast(mode === "create" ? "Registro cadastrado." : "Alterações salvas.");
-      await loadResourceRows();
+      await refreshCurrentResource();
     } catch (error) {
       showToast(error.message, true);
       button.disabled = false;
@@ -1179,7 +1283,9 @@ async function openRecordForm(mode, record = null) {
 
 function showRecordDetails(record, config, relationshipLabels = {}) {
   const root = document.querySelector("#modal-root");
-  const entries = Object.entries(record);
+  const entries = Object.entries(record).filter(
+    ([key]) => !["status", "status_vivo"].includes(key),
+  );
   root.innerHTML = `
     <div class="modal-backdrop" data-modal-backdrop>
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
