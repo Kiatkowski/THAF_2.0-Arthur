@@ -25,17 +25,33 @@ import thaf_api.auth as auth_module
 
 
 def create_coordinator(client):
+    bootstrap_token = auth_module._bootstrap_token
+    assert bootstrap_token is not None
     response = client.post(
         "/api/v1/auth/bootstrap",
         json={
-            "token": "tests-bootstrap-token",
+            "token": bootstrap_token,
             "nome_usuario": "Coordenadora de Teste",
             "email_usuario": "coordenadora@example.com",
             "senha": "senha-segura-de-teste",
         },
     )
     assert response.status_code == 200
+    assert auth_module._bootstrap_token is None
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def test_bootstrap_rejects_an_invalid_generated_token(client):
+    response = client.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "token": "invalid-token",
+            "nome_usuario": "Coordenadora de Teste",
+            "email_usuario": "coordenadora@example.com",
+            "senha": "senha-segura-de-teste",
+        },
+    )
+    assert response.status_code == 403
 
 
 def test_fresh_database_is_migrated_and_seeded(client):
@@ -432,6 +448,8 @@ def test_production_admin_login_requires_single_use_email_code(client, monkeypat
 def test_production_bootstrap_also_requires_email_mfa(client, monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     sent_codes = []
+    bootstrap_token = auth_module._bootstrap_token
+    assert bootstrap_token is not None
     monkeypatch.setattr(
         auth_module,
         "send_login_code",
@@ -441,7 +459,7 @@ def test_production_bootstrap_also_requires_email_mfa(client, monkeypatch):
     response = client.post(
         "/api/v1/auth/bootstrap",
         json={
-            "token": "tests-bootstrap-token",
+            "token": bootstrap_token,
             "nome_usuario": "Coordenadora Inicial",
             "email_usuario": "inicial@example.com",
             "senha": "senha-segura-de-teste",

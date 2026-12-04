@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import logging
 import math
 import os
 import secrets
@@ -43,10 +44,35 @@ MFA_ROLES = {"coordenador", "gestor"}
 MFA_CODE_TTL = timedelta(minutes=10)
 MFA_MAX_ATTEMPTS = 5
 MAX_SIGNUPS_PER_IP_PER_HOUR = 20
+logger = logging.getLogger(__name__)
+_bootstrap_token: str | None = None
 
 
 def _email_hash(email: str) -> str:
     return hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()
+
+
+def _coordinator_exists(session: Session) -> bool:
+    return bool(
+        session.scalar(
+            select(func.count(Usuario.id_usuario))
+            .join(Perfil, Usuario.perfil_id == Perfil.id_perfil)
+            .where(func.lower(Perfil.nome_perfil) == "coordenador")
+        )
+    )
+
+
+def initialize_bootstrap_token(session: Session) -> None:
+    global _bootstrap_token
+    if _coordinator_exists(session):
+        _bootstrap_token = None
+        return
+
+    _bootstrap_token = secrets.token_urlsafe(32)
+    logger.warning(
+        "Token de uso único para configurar o primeiro coordenador: %s",
+        _bootstrap_token,
+    )
 
 
 def _record_login_attempt(
@@ -234,17 +260,14 @@ def bootstrap(
     request: Request,
     session: Session = Depends(get_session),
 ):
-    expected_token = os.getenv("BOOTSTRAP_TOKEN", "")
-    if not expected_token or not hmac.compare_digest(payload.token, expected_token):
+    global _bootstrap_token
+    if not _bootstrap_token or not hmac.compare_digest(
+        payload.token, _bootstrap_token
+    ):
         raise HTTPException(status_code=403, detail="Token de inicialização inválido.")
     secret_key()
 
-    coordinator_exists = session.scalar(
-        select(func.count(Usuario.id_usuario))
-        .join(Perfil, Usuario.perfil_id == Perfil.id_perfil)
-        .where(func.lower(Perfil.nome_perfil) == "coordenador")
-    )
-    if coordinator_exists:
+    if _coordinator_exists(session):
         raise HTTPException(status_code=409, detail="A conta inicial já foi criada.")
     if session.scalar(
         select(Usuario.id_usuario).where(
@@ -273,6 +296,7 @@ def bootstrap(
         session.rollback()
         raise HTTPException(status_code=409, detail="Não foi possível criar a conta inicial.") from None
     session.refresh(user)
+    _bootstrap_token = None
     if os.getenv("APP_ENV", "development").strip().lower() == "production":
         return _start_email_mfa(session, user)
     return TokenResponse(

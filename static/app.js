@@ -391,7 +391,7 @@ function setAuthMode(mode) {
       { name: "turma_id", label: "Turma (opcional)", type: "number", placeholder: "Identificador da turma" },
     ],
     bootstrap: [
-      { name: "token", label: "Token de configuração", type: "password", placeholder: "BOOTSTRAP_TOKEN do servidor", required: true },
+      { name: "token", label: "Token de configuração", type: "password", placeholder: "Token exibido no log do servidor", required: true },
       { name: "nome_usuario", label: "Nome do coordenador", type: "text", placeholder: "Seu nome", required: true, maxLength: 100 },
       { name: "email_usuario", label: "E-mail", type: "email", placeholder: "voce@empresa.com", required: true, maxLength: 100 },
       { name: "senha", label: "Senha", type: "password", placeholder: "Mínimo de 12 caracteres", required: true, minLength: 12 },

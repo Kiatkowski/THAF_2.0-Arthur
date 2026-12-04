@@ -21,8 +21,6 @@ python -m pip install -r requirements.txt
 python init_db.py
 
 $env:JWT_SECRET_KEY = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
-$env:BOOTSTRAP_TOKEN = [guid]::NewGuid().ToString("N")
-Write-Host "Token para criar o primeiro coordenador: $env:BOOTSTRAP_TOKEN"
 python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
@@ -35,20 +33,18 @@ python -m pip install -r requirements.txt
 python init_db.py
 
 export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
-export BOOTSTRAP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-printf 'Token para criar o primeiro coordenador: %s\n' "$BOOTSTRAP_TOKEN"
 python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 Mantenha o mesmo `JWT_SECRET_KEY` ao reiniciar o servidor para preservar as
-sessões existentes; guarde-o fora do código-fonte. Copie o `BOOTSTRAP_TOKEN`
-exibido no terminal e informe-o em **Configurar primeiro coordenador**. Após
-criar essa conta, o bootstrap não pode ser usado novamente. Para removê-lo,
-pare o servidor com `Ctrl+C` e execute `Remove-Item Env:BOOTSTRAP_TOKEN` no
-PowerShell ou `unset BOOTSTRAP_TOKEN` no macOS/Linux; depois, inicie o servidor
-novamente mantendo o mesmo `JWT_SECRET_KEY`.
-As linhas que geram os segredos criam valores novos: use-as na primeira
-configuração e reutilize o `JWT_SECRET_KEY` guardado ao abrir outro terminal.
+sessões existentes; guarde-o fora do código-fonte. Quando ainda não há
+coordenador, o servidor gera um token aleatório de uso único e o exibe no log
+durante a inicialização. Informe-o em **Configurar primeiro coordenador**.
+Proteja o acesso aos logs e copie o token da inicialização mais recente se o
+servidor reiniciar antes do cadastro. Após criar a conta, o token deixa de ser
+aceito e não é gerado novamente.
+Gere e guarde o `JWT_SECRET_KEY` na primeira configuração; reutilize-o ao abrir
+outro terminal.
 
 Deixe o terminal aberto enquanto usa a aplicação. O servidor informa que está
 pronto com uma mensagem semelhante a
@@ -83,7 +79,8 @@ O cadastro público cria contas de aluno e exige o domínio
 `@estudante.sesisenai.org.br`; e-mails de outros domínios são recusados com uma
 mensagem de orientação. Para o primeiro acesso administrativo,
 selecione **Configurar primeiro coordenador** na tela de login e informe o
-`BOOTSTRAP_TOKEN` configurado no servidor.
+token de uso único exibido no log do servidor quando ainda não existe um
+coordenador.
 
 Após um login ou cadastro bem-sucedido, navegadores compatíveis podem oferecer
 salvar a credencial no gerenciador de senhas do próprio navegador. A aplicação
@@ -237,17 +234,16 @@ servidor, as portas TCP 80/443 acessíveis pela internet e o serviço MySQL do
 Aiven acessível pelo servidor. O Caddy emite e renova certificados HTTPS
 automaticamente; o banco não é publicado pelo Compose.
 
-Crie a configuração local e gere valores aleatórios separados para a senha do
-MySQL, a chave JWT e o token inicial:
+Crie a configuração local e gere uma chave JWT aleatória:
 
 ```powershell
 Copy-Item .env.example .env
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Execute o comando três vezes e use um resultado diferente para a senha MySQL,
-`JWT_SECRET_KEY` e `BOOTSTRAP_TOKEN`. Edite `.env` para configurar `DOMAIN`,
-`DATABASE_URL`, `JWT_SECRET_KEY`, `BOOTSTRAP_TOKEN`, `SMTP_HOST` e `SMTP_FROM`.
+Use um valor de pelo menos 32 caracteres para `JWT_SECRET_KEY`. Edite `.env`
+para configurar `DOMAIN`, `DATABASE_URL`, `JWT_SECRET_KEY`, `SMTP_HOST` e
+`SMTP_FROM`.
 Use a URI do serviço Aiven com `ssl-mode=REQUIRED` e codifique caracteres
 especiais da senha para URL, apontando para o banco `ctw_manutencao`. Crie esse
 banco no console SQL do Aiven, se necessário. Copie o CA baixado do Aiven para
@@ -263,11 +259,12 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Abra `https://<seu-dominio>` e informe o `BOOTSTRAP_TOKEN` para criar o primeiro
-coordenador. Depois, remova esse token do `.env` e recrie somente a API:
+Consulte os logs da API para obter o token de uso único e abra
+`https://<seu-dominio>` para criar o primeiro coordenador. O token aparece
+somente enquanto não existir um coordenador; proteja o acesso aos logs:
 
 ```powershell
-docker compose up -d --force-recreate api
+docker compose logs api
 ```
 
 O CORS fica desativado por padrão porque interface e API usam a mesma origem.
