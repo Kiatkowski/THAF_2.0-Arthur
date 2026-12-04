@@ -4,6 +4,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
+import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -45,6 +46,15 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
+    if stored_hash.startswith(("$2a$", "$2b$", "$2y$")):
+        try:
+            return bcrypt.checkpw(
+                password.encode("utf-8"),
+                stored_hash.encode("ascii"),
+            )
+        except (ValueError, TypeError):
+            return False
+
     try:
         algorithm, salt_hex, digest_hex = stored_hash.split("$", 2)
         if algorithm != "scrypt":
@@ -62,6 +72,10 @@ def verify_password(password: str, stored_hash: str) -> bool:
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(actual, expected)
+
+
+def password_hash_needs_rehash(stored_hash: str) -> bool:
+    return stored_hash.startswith(("$2a$", "$2b$", "$2y$"))
 
 
 def create_access_token(user: Usuario, role: str) -> str:

@@ -1,6 +1,13 @@
 from typing import Any, Literal, get_args, get_origin, get_type_hints
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, create_model
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    create_model,
+    field_validator,
+)
 from sqlalchemy.inspection import inspect
 from sqlalchemy.orm import Mapped
 
@@ -16,11 +23,22 @@ from models import (
 HIDDEN_FIELDS = {"senha_hash", "email_hash"}
 SERVER_MANAGED_FIELDS = {"criado_em", "atualizado_em"}
 PASSWORD_FIELD = "senha"
+STUDENT_EMAIL_DOMAIN = "estudante.sesisenai.org.br"
+STUDENT_EMAIL_ERROR = (
+    "Apenas perfis do SENAI podem acessar. "
+    f"Use um e-mail @{STUDENT_EMAIL_DOMAIN}."
+)
 OWNER_FIELDS = {
     "solicitacoes_servico": "solicitante_id",
     "solicitacoes_compras": "solicitante_id",
     "registros_quebra": "usuario_id",
 }
+
+
+def validate_student_email(email: str) -> str:
+    if email.rpartition("@")[2].lower() != STUDENT_EMAIL_DOMAIN:
+        raise ValueError(STUDENT_EMAIL_ERROR)
+    return email
 
 
 class InputModel(BaseModel):
@@ -37,6 +55,11 @@ class RegisterRequest(InputModel):
     email_usuario: EmailStr = Field(max_length=100)
     senha: str = Field(min_length=12, max_length=128)
     turma_id: int | None = None
+
+    @field_validator("email_usuario")
+    @classmethod
+    def require_student_email_domain(cls, value: str) -> str:
+        return validate_student_email(value)
 
 
 class BootstrapRequest(InputModel):

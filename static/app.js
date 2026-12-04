@@ -1,6 +1,20 @@
 const API_ROOT = "/api/v1";
 const TOKEN_KEY = "thaf_token";
 const PAGE_SIZE = 20;
+const STUDENT_EMAIL_DOMAIN = "estudante.sesisenai.org.br";
+const STUDENT_EMAIL_ERROR = `Apenas perfis do SENAI podem acessar. Use um e-mail @${STUDENT_EMAIL_DOMAIN}.`;
+const valueDescriptions = {
+  prioridade_ss: {
+    Baixa: "Pode ser planejada sem impacto imediato na operação.",
+    "Média": "Requer atenção, mas permite planejamento do atendimento.",
+    Alta: "Afeta a operação e exige atendimento prioritário.",
+  },
+  tipo_manutencao: {
+    Corretiva: "Corrige uma falha que já ocorreu.",
+    Preventiva: "Atividade programada para reduzir a chance de falhas.",
+    Preditiva: "Intervenção definida pelo monitoramento da condição do equipamento.",
+  },
+};
 
 const resources = {
   turmas: {
@@ -27,7 +41,7 @@ const resources = {
     dateField: "criado_em",
     fields: [
       { name: "nome_usuario", label: "Nome completo", required: true, maxLength: 100 },
-      { name: "email_usuario", label: "E-mail", type: "email", required: true, maxLength: 100 },
+      { name: "email_usuario", label: "E-mail", type: "email", required: true, maxLength: 100, hint: "Para perfil de aluno, use somente @estudante.sesisenai.org.br." },
       { name: "senha", label: "Senha", type: "password", required: true, minLength: 12, editOptional: true, hint: "Na edição, deixe em branco para manter a senha atual." },
       { name: "perfil_id", label: "Perfil", ref: "perfis", refValue: "id_perfil", refLabel: "nome_perfil", required: true },
       { name: "turma_id", label: "Turma", ref: "turmas", refValue: "id_turma", refLabel: "codigo_turma", nullable: true },
@@ -81,8 +95,9 @@ const resources = {
     icon: "⚙",
     id: "id_maquina",
     primary: "tag_maquina",
-    columns: ["tag_maquina", "nome_maquina", "setor_id", "status_vivo"],
+    columns: ["tag_maquina", "nome_maquina", "setor_id", "ultima_manutencao", "status_vivo"],
     dateField: "ultima_manutencao",
+    fieldLabels: { ultima_manutencao: "Data da última manutenção" },
     fields: [
       { name: "tag_maquina", label: "TAG", required: true, maxLength: 20 },
       { name: "nome_maquina", label: "Nome da máquina", required: true, maxLength: 100 },
@@ -145,16 +160,16 @@ const resources = {
     icon: "☷",
     id: "id_ss",
     primary: "descricao_problema",
-    columns: ["maquina_id", "descricao_problema", "prioridade_ss", "status", "criado_em"],
+    columns: ["maquina_id", "descricao_problema", "prioridade_ss", "tipo_manutencao", "criado_em"],
     dateField: "criado_em",
     fields: [
       { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", required: true },
       { name: "solicitante_id", label: "Solicitante", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", owner: true },
       { name: "responsavel_id", label: "Responsável", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", nullable: true },
-      { name: "professor_validador_id", label: "Professor validador", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", nullable: true },
+      { name: "professor_validador_id", label: "Professor validador", ref: "usuarios", refRole: "professor", refValue: "id_usuario", refLabel: "nome_usuario", nullable: true },
       { name: "descricao_problema", label: "Descrição do problema", type: "textarea", required: true },
-      { name: "prioridade_ss", label: "Prioridade", type: "select", options: ["Baixa", "Média", "Alta"], required: true, defaultValue: "Média" },
-      { name: "tipo_manutencao", label: "Tipo de manutenção", type: "select", options: ["Corretiva", "Preventiva", "Preditiva"], required: true, defaultValue: "Corretiva" },
+      { name: "prioridade_ss", label: "Prioridade", type: "select", options: ["Baixa", "Média", "Alta"], descriptions: valueDescriptions.prioridade_ss, required: true, defaultValue: "Média" },
+      { name: "tipo_manutencao", label: "Tipo de manutenção", type: "select", options: ["Corretiva", "Preventiva", "Preditiva"], descriptions: valueDescriptions.tipo_manutencao, required: true, defaultValue: "Corretiva" },
       { name: "status", label: "Status", type: "select", options: ["Aberta", "Em Análise", "Aguardando Peças", "Execução", "Validação", "Concluída"], required: true, defaultValue: "Aberta" },
     ],
   },
@@ -188,17 +203,16 @@ const resources = {
     icon: "＋",
     id: "id_solicitacao",
     primary: "especificacao_tecnica",
-    columns: ["especificacao_tecnica", "quantidade_solicitacao", "status", "criado_em"],
+    columns: ["especificacao_tecnica", "professor_responsavel_id", "quantidade_solicitacao", "criado_em"],
     dateField: "criado_em",
     fields: [
       { name: "solicitante_id", label: "Solicitante", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", owner: true },
-      { name: "professor_responsavel_id", label: "Professor responsável", ref: "usuarios", refValue: "id_usuario", refLabel: "nome_usuario", required: true },
+      { name: "professor_responsavel_id", label: "Professor responsável", ref: "usuarios", refRole: "professor", refValue: "id_usuario", refLabel: "nome_usuario", required: true },
       { name: "turma_id", label: "Turma", ref: "turmas", refValue: "id_turma", refLabel: "codigo_turma", nullable: true },
       { name: "maquina_id", label: "Máquina", ref: "maquinas", refValue: "id_maquina", refLabel: "nome_maquina", nullable: true },
       { name: "status", label: "Status", type: "select", options: ["Não Visualizado", "Em Análise", "Pedido em Andamento", "Entregue"], required: true, defaultValue: "Não Visualizado" },
       { name: "especificacao_tecnica", label: "Especificação técnica", type: "textarea", required: true },
       { name: "quantidade_solicitacao", label: "Quantidade", type: "number", min: 1, required: true, defaultValue: 1 },
-      { name: "sap_solicitacao", label: "Código SAP", maxLength: 50, nullable: true },
       { name: "justificativa_solicitacao", label: "Justificativa", type: "textarea", required: true },
       { name: "patrimonio", label: "Patrimônio", maxLength: 50, nullable: true },
       { name: "equipamento", label: "Equipamento", maxLength: 100, nullable: true },
@@ -338,6 +352,20 @@ function showToast(message, isError = false) {
   window.setTimeout(() => toast.remove(), 4200);
 }
 
+async function saveBrowserCredentials(email, password) {
+  if (!window.PasswordCredential || !navigator.credentials?.store) return;
+  try {
+    await navigator.credentials.store(
+      new window.PasswordCredential({ id: email, password }),
+    );
+  } catch (error) {
+    showToast(
+      `Não foi possível salvar as credenciais no navegador: ${error.message}`,
+      true,
+    );
+  }
+}
+
 function setAuthMode(mode) {
   authMode = mode;
   const isBootstrap = mode === "bootstrap";
@@ -358,8 +386,8 @@ function setAuthMode(mode) {
     ],
     register: [
       { name: "nome_usuario", label: "Nome completo", type: "text", placeholder: "Seu nome", required: true, maxLength: 100 },
-      { name: "email_usuario", label: "E-mail", type: "email", placeholder: "voce@empresa.com", required: true, maxLength: 100 },
-      { name: "senha", label: "Senha", type: "password", placeholder: "Mínimo de 12 caracteres", required: true, minLength: 12 },
+      { name: "email_usuario", label: "E-mail", type: "email", placeholder: `voce@${STUDENT_EMAIL_DOMAIN}`, required: true, maxLength: 100, autocomplete: "username", studentDomain: true, hint: `Alunos: use somente @${STUDENT_EMAIL_DOMAIN}.` },
+      { name: "senha", label: "Senha", type: "password", placeholder: "Mínimo de 12 caracteres", required: true, minLength: 12, autocomplete: "new-password" },
       { name: "turma_id", label: "Turma (opcional)", type: "number", placeholder: "Identificador da turma" },
     ],
     bootstrap: [
@@ -398,9 +426,31 @@ function setAuthMode(mode) {
         ${field.maxLength ? `maxlength="${field.maxLength}"` : ""}
         ${field.minLength ? `minlength="${field.minLength}"` : ""}
         ${field.autocomplete ? `autocomplete="${escapeHtml(field.autocomplete)}"` : ""}
+        ${field.studentDomain ? 'data-student-domain="true"' : ""}
       >
+      ${field.hint ? `<span class="field-hint">${escapeHtml(field.hint)}</span>` : ""}
     </label>
   `).join("");
+  if (mode === "register") {
+    const emailInput = authFields.querySelector("[data-student-domain]");
+    emailInput?.addEventListener("input", () => updateStudentEmailValidity(emailInput));
+  }
+}
+
+function isStudentEmail(value) {
+  return String(value || "").trim().toLowerCase().endsWith(`@${STUDENT_EMAIL_DOMAIN}`);
+}
+
+function updateStudentEmailValidity(input, required = false, enabled = true) {
+  if (!enabled) {
+    input.setCustomValidity("");
+  } else if (input.value.trim() && !isStudentEmail(input.value)) {
+    input.setCustomValidity(STUDENT_EMAIL_ERROR);
+  } else if (required && !input.value.trim()) {
+    input.setCustomValidity(STUDENT_EMAIL_ERROR);
+  } else {
+    input.setCustomValidity("");
+  }
 }
 
 function clearSession() {
@@ -431,6 +481,11 @@ async function establishSession(payload) {
 
 authForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (authMode === "register") {
+    const emailInput = authFields.querySelector("[data-student-domain]");
+    updateStudentEmailValidity(emailInput);
+    if (!authForm.reportValidity()) return;
+  }
   const submit = document.querySelector("#auth-submit");
   const errorBox = document.querySelector("#auth-error");
   const values = Object.fromEntries(new FormData(authForm).entries());
@@ -458,6 +513,10 @@ authForm.addEventListener("submit", async (event) => {
       return;
     }
     await establishSession(token);
+    if (mode === "login" || mode === "register") {
+      const email = mode === "login" ? values.email : values.email_usuario;
+      await saveBrowserCredentials(email, values.senha);
+    }
     showToast(mode === "register" ? "Conta criada com sucesso." : "Acesso realizado.");
   } catch (error) {
     errorBox.textContent = error.message;
@@ -498,7 +557,7 @@ function canWrite(resourceKey, action = "create") {
 
 function buildNavigation() {
   const nav = document.querySelector("#main-nav");
-  const visible = Object.keys(resources).filter(canRead);
+  const visible = Object.keys(resources).filter((key) => key !== "perfis" && canRead(key));
   const sections = [
     { title: "VISÃO GERAL", items: [{ key: "dashboard", title: "Painel", icon: "⌂" }] },
     {
@@ -513,7 +572,7 @@ function buildNavigation() {
     },
     {
       title: "ADMINISTRAÇÃO",
-      items: visible.filter((key) => ["usuarios", "turmas", "perfis", "logs_auditoria", "tentativas_login"].includes(key))
+      items: visible.filter((key) => ["usuarios", "turmas", "logs_auditoria", "tentativas_login"].includes(key))
         .map((key) => ({ key, title: resources[key].title, icon: resources[key].icon })),
     },
   ];
@@ -563,6 +622,10 @@ function humanize(value) {
 
 function formatValue(value, fieldName = "") {
   if (value === null || value === undefined || value === "") return "—";
+  if (fieldName === "ultima_manutencao" && /^\d{4}-\d{2}-\d{2}/.test(String(value))) {
+    const date = new Date(`${String(value).slice(0, 10)}T12:00:00`);
+    if (!Number.isNaN(date.valueOf())) return date.toLocaleDateString("pt-BR");
+  }
   if (fieldName.includes("criado_em") || fieldName.includes("atualizado_em")) {
     const date = new Date(value);
     if (!Number.isNaN(date.valueOf())) return date.toLocaleString("pt-BR");
@@ -591,10 +654,14 @@ function renderCell(value, name, relationshipLabels = {}) {
     formattedValue = value ? "Sim" : "Não";
   }
   const formatted = formatValue(formattedValue, name);
-  if (name === "status" || name === "status_vivo" || name === "prioridade_ss" || name === "criticidade_os" || name === "sucesso") {
-    return `<span class="badge ${badgeClass(formattedValue)}">${escapeHtml(formatted)}</span>`;
-  }
-  return escapeHtml(formatted);
+  const badge = name === "status" || name === "status_vivo" || name === "prioridade_ss"
+    || name === "tipo_manutencao" || name === "criticidade_os" || name === "sucesso"
+    ? `<span class="badge ${badgeClass(formattedValue)}">${escapeHtml(formatted)}</span>`
+    : escapeHtml(formatted);
+  const description = valueDescriptions[name]?.[String(value)];
+  return description
+    ? `<div class="cell-with-description">${badge}<span class="cell-description">${escapeHtml(description)}</span></div>`
+    : badge;
 }
 
 function makeTable(rows, config, actions = false, relationshipLabels = {}) {
@@ -623,7 +690,7 @@ function makeTable(rows, config, actions = false, relationshipLabels = {}) {
 
 function fieldLabel(config, name) {
   const field = config.fields.find((item) => item.name === name);
-  return field?.label || humanize(name);
+  return field?.label || config.fieldLabels?.[name] || humanize(name);
 }
 
 function setLoading() {
@@ -737,7 +804,9 @@ async function loadRelationshipLabels(config) {
   const relationshipFields = (config.fields || []).filter(
     (field) => field.ref && config.columns.includes(field.name),
   );
-  const resourceNames = [...new Set(relationshipFields.map((field) => field.ref))];
+  const resourceNames = [...new Set(relationshipFields.map(
+    (field) => field.refRole === "professor" ? "professores" : field.ref,
+  ))];
   const collections = new Map();
   await Promise.all(resourceNames.map(async (resource) => {
     if (!canRead(resource)) {
@@ -754,7 +823,8 @@ async function loadRelationshipLabels(config) {
   }));
   const labels = {};
   for (const field of relationshipFields) {
-    const items = collections.get(field.ref) || [];
+    const resource = field.refRole === "professor" ? "professores" : field.ref;
+    const items = collections.get(resource) || [];
     labels[field.name] = Object.fromEntries(items.map((item) => [
       String(item[field.refValue]),
       String(item[field.refLabel] ?? item[field.refValue]),
@@ -794,7 +864,9 @@ async function renderResource() {
   if (!config) return;
   updateNavigation(key);
   const allowCreate = canWrite(key, "create");
-  const statusField = config.fields.find((field) => ["status", "status_vivo"].includes(field.name));
+  const statusField = ["solicitacoes_servico", "solicitacoes_compras"].includes(key)
+    ? null
+    : config.fields.find((field) => ["status", "status_vivo"].includes(field.name));
   const dateLabels = {
     criado_em: "Data de criação",
     ultima_manutencao: "Data da última manutenção",
@@ -970,10 +1042,16 @@ async function renderField(field, record, mode) {
       ${field.nullable ? `<option value="">Não definido</option>` : ""}
       ${field.options.map((option) => `<option value="${escapeHtml(option)}" ${option === currentValue ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}
     </select>`;
-  } else if (field.ref && !(field.ref === "usuarios" && !["coordenador", "gestor"].includes(currentUser.perfil))) {
+  } else if (field.ref && (
+    field.refRole === "professor"
+    || field.ref !== "usuarios"
+    || ["coordenador", "gestor"].includes(currentUser.perfil)
+  )) {
     try {
-      const collection = await getCollection(field.ref, 0, "", 100);
-      const options = collection.items.map((item) => {
+      const collection = await getAllCollection(
+        field.refRole === "professor" ? "professores" : field.ref,
+      );
+      const options = collection.map((item) => {
         const value = item[field.refValue];
         const label = item[field.refLabel] ?? value;
         return `<option value="${escapeHtml(value)}" ${String(value) === String(currentValue ?? "") ? "selected" : ""}>${escapeHtml(label)}</option>`;
@@ -982,8 +1060,8 @@ async function renderField(field, record, mode) {
         ${field.nullable ? `<option value="">Não definido</option>` : `<option value="">Selecione...</option>`}
         ${options}
       </select>`;
-    } catch {
-      control = `<input class="input" name="${escapeHtml(field.name)}" type="number" ${commonAttrs} value="${escapeHtml(currentValue ?? "")}" ${field.nullable ? "data-nullable='true'" : ""}>`;
+    } catch (error) {
+      throw new Error(`Não foi possível carregar opções de ${field.label}: ${error.message}`);
     }
   } else if (field.type === "textarea") {
     control = `<textarea class="textarea" name="${escapeHtml(field.name)}" ${commonAttrs} ${field.nullable ? "data-nullable='true'" : ""}>${escapeHtml(currentValue ?? "")}</textarea>`;
@@ -994,10 +1072,11 @@ async function renderField(field, record, mode) {
       ${field.nullable ? "data-nullable='true'" : ""}
       ${inputType === "number" ? 'step="1"' : ""}>`;
   }
+  const initialHint = field.descriptions?.[currentValue] || field.hint;
   return `<label class="field ${field.type === "textarea" ? "field-full" : ""}">
     <span class="field-label">${escapeHtml(field.label)}${required ? " *" : ""}</span>
     ${control}
-    ${field.hint ? `<span class="field-hint">${escapeHtml(field.hint)}</span>` : ""}
+    ${initialHint ? `<span class="field-hint" data-field-hint="${escapeHtml(field.name)}">${escapeHtml(initialHint)}</span>` : ""}
   </label>`;
 }
 
@@ -1024,12 +1103,51 @@ async function openRecordForm(mode, record = null) {
     if (event.target === event.currentTarget) closeModal();
   });
 
-  const fields = await Promise.all(config.fields.map((field) => renderField(field, record, mode)));
+  let fields;
+  try {
+    fields = await Promise.all(config.fields.map((field) => renderField(field, record, mode)));
+  } catch (error) {
+    closeModal();
+    showToast(error.message, true);
+    return;
+  }
   const form = root.querySelector("#record-form");
   if (!form) return;
   form.querySelector(".form-grid").innerHTML = fields.filter(Boolean).join("");
+  form.querySelectorAll("select").forEach((select) => {
+    const field = config.fields.find((item) => item.name === select.name);
+    if (field?.descriptions) {
+      select.addEventListener("change", () => {
+        const hint = form.querySelector(`[data-field-hint="${field.name}"]`);
+        if (hint) hint.textContent = field.descriptions[select.value] || "";
+      });
+    }
+  });
+  if (key === "usuarios") {
+    const emailInput = form.elements.namedItem("email_usuario");
+    const profileSelect = form.elements.namedItem("perfil_id");
+    const updateUserEmailValidity = () => {
+      if (!emailInput || !profileSelect) return;
+      const selectedRole = profileSelect.selectedOptions[0]?.textContent.trim().toLowerCase();
+      const profileChangedToStudent = mode === "edit"
+        && selectedRole === "aluno"
+        && String(profileSelect.value) !== String(record?.perfil_id);
+      const emailChanged = mode === "create"
+        || emailInput.value.trim().toLowerCase() !== String(record?.email_usuario || "").toLowerCase();
+      const validateDomain = selectedRole === "aluno" && (emailChanged || profileChangedToStudent);
+      updateStudentEmailValidity(
+        emailInput,
+        mode === "create" && selectedRole === "aluno",
+        validateDomain,
+      );
+    };
+    emailInput?.addEventListener("input", updateUserEmailValidity);
+    profileSelect?.addEventListener("change", updateUserEmailValidity);
+    updateUserEmailValidity();
+  }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (!form.reportValidity()) return;
     const button = form.querySelector("[type='submit']");
     button.disabled = true;
     button.textContent = "Salvando...";

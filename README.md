@@ -3,10 +3,7 @@
 Aplicação web com API FastAPI para autenticação, máquinas, estoque,
 solicitações de serviço e manutenção preventiva. O frontend e a API são servidos
 pela mesma aplicação. O banco usa SQLAlchemy, com SQLite por padrão e suporte a
-PostgreSQL via `DATABASE_URL`.
-
-> O escopo implementado atualmente é oficina/manutenção. Monitoramento de
-> reservatórios, sensores hidráulicos e telemetria não fazem parte desta versão.
+PostgreSQL e MySQL do Aiven via `DATABASE_URL`.
 
 ## Requisitos
 
@@ -82,9 +79,15 @@ relacionados, formulários de criação/edição e ações conforme as permissõ
 perfil autenticado. Os indicadores do painel são agregados no banco e não ficam
 limitados aos itens da página atual.
 
-O cadastro público cria contas de aluno. Para o primeiro acesso administrativo,
+O cadastro público cria contas de aluno e exige o domínio
+`@estudante.sesisenai.org.br`; e-mails de outros domínios são recusados com uma
+mensagem de orientação. Para o primeiro acesso administrativo,
 selecione **Configurar primeiro coordenador** na tela de login e informe o
 `BOOTSTRAP_TOKEN` configurado no servidor.
+
+Após um login ou cadastro bem-sucedido, navegadores compatíveis podem oferecer
+salvar a credencial no gerenciador de senhas do próprio navegador. A aplicação
+não armazena a senha em `localStorage`.
 
 ## Autenticação e perfis
 
@@ -95,8 +98,8 @@ selecione **Configurar primeiro coordenador** na tela de login e informe o
 
 Envie o token nas rotas protegidas pelo cabeçalho
 `Authorization: Bearer <token>`. Os tokens expiram em 30 minutos. As senhas são
-armazenadas com scrypt. As contas de demonstração geradas por `seed_data.py` não
-podem fazer login.
+armazenadas com scrypt. Hashes bcrypt importados também são aceitos e migrados
+para scrypt após um login bem-sucedido.
 
 Perfis disponíveis:
 
@@ -126,6 +129,7 @@ gestores.
 - `/api/v1/perfis`
 - `/api/v1/turmas`
 - `/api/v1/usuarios`
+- `/api/v1/professores` (opções autenticadas com nome e identificador)
 - `/api/v1/logs_auditoria`
 - `/api/v1/tentativas_login`
 - `/api/v1/setores`
@@ -143,7 +147,7 @@ respostas de usuário não incluem o hash da senha. Violações de integridade d
 banco retornam `409 Conflict`. Escritas, alterações e exclusões feitas pela API
 geram registros de auditoria.
 
-## Banco de dados e carga demonstrativa
+## Banco de dados
 
 O esquema é controlado pelo Alembic. `python init_db.py` aplica as migrações e
 cadastra os quatro perfis padrão sem duplicá-los; a aplicação também inicializa
@@ -153,16 +157,7 @@ tabelas que faltam e registra a versão atual. Se detectar colunas ausentes,
 interrompe a inicialização para evitar uma migração implícita insegura.
 
 Antes de atualizar um banco já existente, crie uma cópia de segurança. Para
-carregar dados demonstrativos, execute:
-
-```powershell
-python seed_data.py
-```
-
-A carga pode ser repetida sem duplicar os dados e insere ao menos 20 registros
-demonstrativos por tabela.
-
-Para usar PostgreSQL, defina `DATABASE_URL` antes de inicializar ou executar a
+usar PostgreSQL, defina `DATABASE_URL` antes de inicializar ou executar a
 aplicação. Exemplo no PowerShell:
 
 ```powershell
@@ -170,6 +165,39 @@ $env:DATABASE_URL = "postgresql+psycopg://usuario:senha@localhost:5432/thaf"
 python init_db.py
 python -m uvicorn main:app --reload
 ```
+
+Para usar o MySQL do Aiven, copie a URI do serviço no painel Aiven, troque a
+senha por uma credencial nova e baixe o certificado CA do serviço para
+`aiven-ca.pem` na raiz do projeto. Codifique caracteres especiais da senha para
+URL (por exemplo, `@` como `%40`). O driver aceita a URI `mysql://` do Aiven e
+ativa TLS com validação do certificado:
+
+```powershell
+$env:DATABASE_URL = "mysql://avnadmin:<senha-url-encoded>@<host>:15574/ctw_manutencao?ssl-mode=REQUIRED"
+$env:DATABASE_SSL_CA = (Resolve-Path .\aiven-ca.pem).Path
+python init_db.py
+python -m uvicorn main:app --reload
+```
+
+Crie o banco `ctw_manutencao` no Aiven antes de executar a aplicação. Se ainda
+não existir, use o console SQL do serviço:
+
+```sql
+CREATE DATABASE IF NOT EXISTS ctw_manutencao
+CHARACTER SET utf8mb4
+COLLATE utf8mb4_unicode_ci;
+```
+
+O Alembic cria as tabelas da aplicação na inicialização; não é necessário
+executar também os `CREATE TABLE` do script manualmente. Além das tabelas do
+esquema de oficina, a aplicação cria `tentativas_login` e
+`email_mfa_challenges`, necessárias para auditoria de autenticação e MFA.
+O usuário do banco precisa ter permissão para criar e alterar tabelas, pois a
+inicialização aplica as migrações do Alembic. Em produção, a senha do banco
+precisa ter pelo menos 32 caracteres.
+Apontar `DATABASE_URL` para um banco novo cria o esquema, mas não copia os dados
+do SQLite local; faça uma migração de dados separada antes de trocar a aplicação
+em uso.
 
 ## Tentativas de acesso e backups
 
@@ -189,10 +217,9 @@ python backup_db.py
 
 Por padrão, arquivos são gravados em `backups/` e mantidos por 30 dias. Ajuste
 `BACKUP_DIR` e `BACKUP_RETENTION_DAYS`, ou informe `--directory` e
-`--retention-days`. Para SQLite, o script usa a API de backup do próprio banco.
-Cada backup SQLite é validado e restaurado em um arquivo temporário isolado antes
-de ser mantido. Para PostgreSQL, exige `pg_dump` e `pg_restore` no `PATH`; o
-arquivo customizado é verificado com `pg_restore --list`.
+`--retention-days`. O script de backup suporta SQLite e PostgreSQL, não MySQL.
+Para MySQL no Aiven, configure e monitore os backups gerenciados e a retenção no
+painel Aiven.
 
 Verifique um backup existente sem alterar o banco em uso:
 
@@ -200,34 +227,34 @@ Verifique um backup existente sem alterar o banco em uso:
 python backup_db.py --verify-existing backups\thaf_backup_YYYYMMDDTHHMMSSffffffZ.sqlite
 ```
 
-Para agendamento local, use o Agendador de Tarefas do Windows ou cron. No Docker,
-um serviço separado executa o backup imediatamente após a API ficar saudável e
-repete a cada seis horas. O intervalo e a retenção podem ser configurados por
-`BACKUP_INTERVAL_HOURS` e `BACKUP_RETENTION_DAYS`. Os backups ficam no diretório
-persistente do Docker. Liste-os com `docker compose exec backup ls -lh /backups`;
-use `docker compose cp backup:/backups ./backups` para copiá-los para o host.
+Para agendamento local de backups SQLite/PostgreSQL, use o Agendador de Tarefas
+do Windows ou cron. O Compose para Aiven não executa um worker de backup local.
 
 ## Produção com Docker
 
 Requer Docker Engine com Docker Compose, um domínio público apontando para o
-servidor e as portas TCP 80/443 acessíveis pela internet. O Caddy emite e renova
-certificados HTTPS automaticamente; a API e o PostgreSQL não são publicados
-diretamente no host.
+servidor, as portas TCP 80/443 acessíveis pela internet e o serviço MySQL do
+Aiven acessível pelo servidor. O Caddy emite e renova certificados HTTPS
+automaticamente; o banco não é publicado pelo Compose.
 
 Crie a configuração local e gere valores aleatórios separados para a senha do
-PostgreSQL, a chave JWT e o token inicial:
+MySQL, a chave JWT e o token inicial:
 
 ```powershell
 Copy-Item .env.example .env
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Execute o comando três vezes e use um resultado diferente em cada variável.
-Edite `.env`: defina `DOMAIN`, `POSTGRES_PASSWORD`, `JWT_SECRET_KEY` e
-`BOOTSTRAP_TOKEN`. Use valores hexadecimais gerados independentemente para
-evitar caracteres que precisariam ser escapados na URL do PostgreSQL. O domínio
-precisa resolver para este servidor antes de iniciar. Mantenha `.env` fora do
-Git e limite o acesso a ele no servidor.
+Execute o comando três vezes e use um resultado diferente para a senha MySQL,
+`JWT_SECRET_KEY` e `BOOTSTRAP_TOKEN`. Edite `.env` para configurar `DOMAIN`,
+`DATABASE_URL`, `JWT_SECRET_KEY`, `BOOTSTRAP_TOKEN`, `SMTP_HOST` e `SMTP_FROM`.
+Use a URI do serviço Aiven com `ssl-mode=REQUIRED` e codifique caracteres
+especiais da senha para URL, apontando para o banco `ctw_manutencao`. Crie esse
+banco no console SQL do Aiven, se necessário. Copie o CA baixado do Aiven para
+`aiven-ca.pem` na raiz do projeto; o Compose o monta como
+`/run/secrets/aiven-ca.pem`. O domínio precisa resolver para este servidor antes
+de iniciar. Mantenha `.env` e o certificado fora do Git e limite o acesso a
+eles no servidor.
 
 Inicie os serviços:
 
@@ -256,12 +283,8 @@ configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` e, quando exigido pelo provedor,
 inicia em modo produção. O envio usa STARTTLS; os códigos expiram em 10 minutos,
 são de uso único e aceitam no máximo cinco tentativas.
 
-O worker grava backups verificados a cada seis horas e mantém os últimos 30
-dias. Confira os registros com `docker compose logs backup`. Para validar um
-arquivo existente, use `docker compose exec backup python backup_db.py --verify-existing /backups/ARQUIVO.dump`.
-A validação PostgreSQL inspeciona o arquivo com `pg_restore`; teste restaurações
-reais periodicamente em um banco descartável, nunca diretamente sobre o banco
-de produção.
+Configure os backups gerenciados e a retenção do MySQL no Aiven e verifique
+periodicamente se é possível restaurá-los em uma instância descartável.
 
 O envio externo está preparado para S3 e serviços compatíveis, mas desativado
 até `BACKUP_S3_BUCKET` ser definido. Os arquivos só são enviados depois da

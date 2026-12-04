@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+import bcrypt
 import pytest
 from sqlalchemy import inspect, select
 
@@ -15,9 +16,11 @@ from models import (
     Setor,
     SolicitacaoServico,
     TentativaLogin,
+    Usuario,
 )
 from tests.conftest import clear_database
 from thaf_api.application import validate_production_configuration
+from thaf_api.security import verify_password
 import thaf_api.auth as auth_module
 
 
@@ -104,6 +107,9 @@ def test_resource_filters_status_profiles_and_dates(client):
     assert response.status_code == 200
     assert response.json()["total"] == 1
     assert response.json()["items"][0]["tag_maquina"] == "M-02"
+    latest_maintenance = response.json()["items"][0]["ultima_manutencao"]
+    assert latest_maintenance
+    datetime.fromisoformat(latest_maintenance)
 
     profiles = client.get("/api/v1/perfis", headers=headers).json()["items"]
     student_profile = next(
@@ -114,7 +120,7 @@ def test_resource_filters_status_profiles_and_dates(client):
         headers=headers,
         json={
             "nome_usuario": "Aluno de Teste",
-            "email_usuario": "aluno@example.com",
+            "email_usuario": "aluno@estudante.sesisenai.org.br",
             "senha": "senha-segura-de-teste",
             "perfil_id": student_profile["id_perfil"],
         },
@@ -127,6 +133,77 @@ def test_resource_filters_status_profiles_and_dates(client):
     assert filtered_users.status_code == 200
     assert filtered_users.json()["total"] == 1
     assert filtered_users.json()["items"][0]["nome_usuario"] == "Aluno de Teste"
+
+
+def test_student_email_domain_and_teacher_options(client):
+    headers = create_coordinator(client)
+    profiles = client.get("/api/v1/perfis", headers=headers).json()["items"]
+    profile_ids = {profile["nome_perfil"]: profile["id_perfil"] for profile in profiles}
+
+    invalid_registration = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nome_usuario": "Aluno sem domínio SENAI",
+            "email_usuario": "aluno@example.com",
+            "senha": "senha-segura-de-teste",
+        },
+    )
+    assert invalid_registration.status_code == 422
+    assert "Apenas perfis do SENAI podem acessar" in str(invalid_registration.json())
+
+    invalid_student = client.post(
+        "/api/v1/usuarios",
+        headers=headers,
+        json={
+            "nome_usuario": "Aluno inválido",
+            "email_usuario": "aluno-admin@example.com",
+            "senha": "senha-segura-de-teste",
+            "perfil_id": profile_ids["aluno"],
+        },
+    )
+    assert invalid_student.status_code == 422
+
+    professor = client.post(
+        "/api/v1/usuarios",
+        headers=headers,
+        json={
+            "nome_usuario": "Professora de Teste",
+            "email_usuario": "professora@example.com",
+            "senha": "senha-segura-de-teste",
+            "perfil_id": profile_ids["professor"],
+        },
+    )
+    assert professor.status_code == 201
+
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nome_usuario": "Aluno autorizado",
+            "email_usuario": "aluno@estudante.sesisenai.org.br",
+            "senha": "senha-segura-de-teste",
+        },
+    )
+    assert registration.status_code == 201
+    student_headers = {
+        "Authorization": f"Bearer {registration.json()['access_token']}"
+    }
+
+    teacher_options = client.get("/api/v1/professores", headers=student_headers)
+    assert teacher_options.status_code == 200
+    assert teacher_options.json()["items"] == [
+        {
+            "id_usuario": professor.json()["id_usuario"],
+            "nome_usuario": "Professora de Teste",
+        }
+    ]
+    assert client.get("/api/v1/usuarios", headers=student_headers).status_code == 403
+
+    role_change = client.patch(
+        f"/api/v1/usuarios/{professor.json()['id_usuario']}",
+        headers=headers,
+        json={"perfil_id": profile_ids["aluno"]},
+    )
+    assert role_change.status_code == 422
 
 
 def test_dashboard_aggregates_all_records_instead_of_one_page(client):
@@ -207,7 +284,7 @@ def test_production_configuration_requires_secure_explicit_settings(monkeypatch)
 
     monkeypatch.setenv("JWT_SECRET_KEY", "a" * 48)
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:pass@db/thaf")
-    with pytest.raises(RuntimeError, match="senha do PostgreSQL"):
+    with pytest.raises(RuntimeError, match="senha do banco"):
         validate_production_configuration()
     monkeypatch.setenv(
         "DATABASE_URL",
@@ -226,6 +303,22 @@ def test_production_configuration_requires_secure_explicit_settings(monkeypatch)
     assert validate_production_configuration() == ["thaf.example.com"]
 
 
+def test_production_configuration_accepts_aiven_mysql_with_tls(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET_KEY", "a" * 48)
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        f"mysql://avnadmin:{'p' * 40}@mysql.example.com:15574/defaultdb"
+        "?ssl-mode=REQUIRED",
+    )
+    monkeypatch.setenv("ALLOWED_HOSTS", "thaf.example.com")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_FROM", "thaf@example.com")
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+
+    assert validate_production_configuration() == ["thaf.example.com"]
+
+
 def test_student_dashboard_only_counts_their_own_requests(client):
     coordinator_headers = create_coordinator(client)
     coordinator_id = client.get(
@@ -235,7 +328,7 @@ def test_student_dashboard_only_counts_their_own_requests(client):
         "/api/v1/auth/register",
         json={
             "nome_usuario": "Aluno do Painel",
-            "email_usuario": "aluno-painel@example.com",
+            "email_usuario": "aluno-painel@estudante.sesisenai.org.br",
             "senha": "senha-segura-de-teste",
         },
     )
@@ -366,7 +459,7 @@ def test_public_registration_is_limited_per_ip(client):
             "/api/v1/auth/register",
             json={
                 "nome_usuario": f"Aluno {index}",
-                "email_usuario": f"aluno-{index}@example.com",
+                "email_usuario": f"aluno-{index}@estudante.sesisenai.org.br",
                 "senha": "senha-segura-de-teste",
             },
         )
@@ -376,7 +469,7 @@ def test_public_registration_is_limited_per_ip(client):
         "/api/v1/auth/register",
         json={
             "nome_usuario": "Aluno extra",
-            "email_usuario": "aluno-extra@example.com",
+            "email_usuario": "aluno-extra@estudante.sesisenai.org.br",
             "senha": "senha-segura-de-teste",
         },
     )
@@ -423,13 +516,59 @@ def test_successful_login_is_recorded(client):
     assert attempts.json()["items"][0]["sucesso"] is True
 
 
+def test_bcrypt_login_rehashes_password_to_scrypt(client):
+    password = "senha-legada-segura"
+    bcrypt_hash = bcrypt.hashpw(
+        password.encode("utf-8"),
+        bcrypt.gensalt(rounds=4),
+    ).replace(b"$2b$", b"$2a$", 1).decode("ascii")
+    assert bcrypt_hash.startswith("$2a$")
+    with SessionLocal.begin() as session:
+        coordinator_profile_id = session.scalar(
+            select(Perfil.id_perfil).where(Perfil.nome_perfil == "coordenador")
+        )
+        user = Usuario(
+            perfil_id=coordinator_profile_id,
+            nome_usuario="Coordenador legado",
+            email_usuario="coordenador-legado@example.com",
+            senha_hash=bcrypt_hash,
+        )
+        session.add(user)
+        session.flush()
+        user_id = user.id_usuario
+
+    failed_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "coordenador-legado@example.com",
+            "senha": "senha-incorreta",
+        },
+    )
+    assert failed_login.status_code == 401
+    with SessionLocal() as session:
+        assert session.get(Usuario, user_id).senha_hash == bcrypt_hash
+
+    successful_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "coordenador-legado@example.com",
+            "senha": password,
+        },
+    )
+    assert successful_login.status_code == 200
+    with SessionLocal() as session:
+        upgraded_hash = session.get(Usuario, user_id).senha_hash
+    assert upgraded_hash.startswith("scrypt$")
+    assert verify_password(password, upgraded_hash)
+
+
 def test_students_can_only_view_their_own_requests(client):
     create_coordinator(client)
     registration = client.post(
         "/api/v1/auth/register",
         json={
             "nome_usuario": "Aluno",
-            "email_usuario": "aluno@example.com",
+            "email_usuario": "aluno@estudante.sesisenai.org.br",
             "senha": "senha-segura-de-teste",
         },
     )

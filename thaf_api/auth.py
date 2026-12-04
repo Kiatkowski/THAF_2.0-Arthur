@@ -28,6 +28,7 @@ from thaf_api.security import (
     get_current_user,
     get_session,
     hash_password,
+    password_hash_needs_rehash,
     secret_key,
     user_role,
     verify_password,
@@ -363,6 +364,9 @@ def login(
             detail="E-mail ou senha inválidos.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    if password_hash_needs_rehash(user.senha_hash):
+        user.senha_hash = hash_password(payload.senha)
 
     role = user_role(session, user)
     if os.getenv("APP_ENV", "development").strip().lower() == "production" and role in MFA_ROLES:

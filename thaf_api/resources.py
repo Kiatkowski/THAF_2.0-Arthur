@@ -33,6 +33,7 @@ from thaf_api.permissions import (
 from thaf_api.schemas import (
     PageResponse,
     request_schemas,
+    validate_student_email,
 )
 from thaf_api.security import (
     get_current_user,
@@ -44,6 +45,7 @@ from thaf_api.security import (
 
 
 MAX_PAGE_SIZE = 100
+reference_router = APIRouter(prefix="/api/v1", tags=["references"])
 RESOURCES = (
     Turma,
     Usuario,
@@ -72,6 +74,41 @@ DATE_FILTER_COLUMNS = {
     CalendarioPreventivo: "data_proxima_execucao",
     Maquina: "ultima_manutencao",
 }
+
+
+@reference_router.get(
+    "/professores",
+    response_model=PageResponse,
+    dependencies=[Depends(get_current_user)],
+)
+def list_professor_options(
+    limit: int = Query(default=50, ge=1, le=MAX_PAGE_SIZE),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+):
+    professor_filter = func.lower(Perfil.nome_perfil) == "professor"
+    total = session.scalar(
+        select(func.count(Usuario.id_usuario))
+        .join(Perfil, Usuario.perfil_id == Perfil.id_perfil)
+        .where(professor_filter)
+    ) or 0
+    rows = session.execute(
+        select(Usuario.id_usuario, Usuario.nome_usuario)
+        .join(Perfil, Usuario.perfil_id == Perfil.id_perfil)
+        .where(professor_filter)
+        .order_by(Usuario.nome_usuario, Usuario.id_usuario)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return {
+        "items": [
+            {"id_usuario": row.id_usuario, "nome_usuario": row.nome_usuario}
+            for row in rows
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 def _flush_or_conflict(session: Session) -> None:
@@ -263,6 +300,16 @@ def make_resource_router(model):
                 detail=f"O campo {owner_field} é obrigatório para este perfil.",
             )
         if model is Usuario:
+            profile_name = session.scalar(
+                select(func.lower(Perfil.nome_perfil)).where(
+                    Perfil.id_perfil == values["perfil_id"]
+                )
+            )
+            if profile_name == "aluno":
+                try:
+                    validate_student_email(values["email_usuario"])
+                except ValueError as error:
+                    raise HTTPException(status_code=422, detail=str(error)) from None
             password = values.pop("senha")
             values["senha_hash"] = hash_password(password)
 
@@ -295,6 +342,25 @@ def make_resource_router(model):
         values = _validate_payload(update_schema, payload)
         if not values:
             raise HTTPException(status_code=422, detail="Informe ao menos um campo.")
+        if model is Usuario and (
+            "email_usuario" in values
+            or (
+                values.get("perfil_id") is not None
+                and values["perfil_id"] != item.perfil_id
+            )
+        ):
+            profile_id = values.get("perfil_id", item.perfil_id)
+            profile_name = session.scalar(
+                select(func.lower(Perfil.nome_perfil)).where(
+                    Perfil.id_perfil == profile_id
+                )
+            )
+            email = values.get("email_usuario", item.email_usuario)
+            if profile_name == "aluno":
+                try:
+                    validate_student_email(email)
+                except ValueError as error:
+                    raise HTTPException(status_code=422, detail=str(error)) from None
         if model is Usuario and values.get("perfil_id") is not None:
             new_role = session.scalar(
                 select(Perfil.nome_perfil).where(Perfil.id_perfil == values["perfil_id"])

@@ -7,3 +7,4 @@ backups/
 .env
 .env.*
 !.env.example
+aiven-ca.pem

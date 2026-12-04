@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from init_db import initialize_database
 from thaf_api.auth import router as auth_router
 from thaf_api.dashboard import router as dashboard_router
-from thaf_api.resources import RESOURCES, make_resource_router
+from thaf_api.resources import RESOURCES, make_resource_router, reference_router
 from thaf_api.security import get_session
 
 
@@ -26,11 +26,18 @@ def validate_production_configuration() -> list[str] | None:
             "Em produção, JWT_SECRET_KEY deve conter pelo menos 32 caracteres."
         )
     database_url = make_url(os.getenv("DATABASE_URL", "sqlite:///./thaf.db"))
-    if database_url.get_backend_name() != "postgresql":
-        raise RuntimeError("A configuração de produção exige PostgreSQL.")
+    if database_url.get_backend_name() not in {"postgresql", "mysql"}:
+        raise RuntimeError(
+            "A configuração de produção exige PostgreSQL ou MySQL."
+        )
+    if (
+        database_url.get_backend_name() == "mysql"
+        and str(database_url.query.get("ssl-mode", "")).upper() != "REQUIRED"
+    ):
+        raise RuntimeError("MySQL em produção exige ssl-mode=REQUIRED.")
     if not database_url.password or len(database_url.password) < 32:
         raise RuntimeError(
-            "A senha do PostgreSQL deve conter pelo menos 32 caracteres em produção."
+            "A senha do banco deve conter pelo menos 32 caracteres em produção."
         )
 
     allowed_hosts = [
@@ -146,6 +153,7 @@ def api_info():
 
 app.include_router(auth_router)
 app.include_router(dashboard_router)
+app.include_router(reference_router)
 for resource_model in RESOURCES:
     app.include_router(make_resource_router(resource_model), prefix="/api/v1")
 

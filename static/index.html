@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#e9f8ef">
+    <meta name="theme-color" content="#009640">
     <meta name="description" content="THAF — gestão de oficina, estoque e manutenção.">
     <title>THAF | Gestão de oficina</title>
-    <link rel="stylesheet" href="/styles.css">
-    <script src="/app.js" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=3">
+    <script src="/app.js?v=4" defer></script>
   </head>
   <body>
     <div id="auth-screen" class="auth-screen">
@@ -40,7 +40,7 @@
             <button type="button" class="auth-tab is-active" data-auth-mode="login">Entrar</button>
             <button type="button" class="auth-tab" data-auth-mode="register">Criar conta</button>
           </div>
-          <form id="auth-form" class="form-stack">
+          <form id="auth-form" class="form-stack" autocomplete="on">
             <div id="auth-fields"></div>
             <p id="auth-error" class="form-error" role="alert"></p>
             <button id="auth-submit" class="button button-primary button-wide" type="submit">
