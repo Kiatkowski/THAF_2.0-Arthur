@@ -252,6 +252,19 @@ servidas pelo mesmo domínio. Configure `/health` como health check do serviço;
 esse endpoint também verifica a conexão com o banco. O Aiven precisa aceitar
 conexões originadas do Railway.
 
+Também é possível usar um banco PostgreSQL ou MySQL criado no próprio Railway:
+referencie a variável dele no serviço (`DATABASE_URL=${{Postgres.DATABASE_URL}}`
+ou `${{MySQL.MYSQL_URL}}`). URLs `postgres://`/`postgresql://` usam o driver
+psycopg 3 automaticamente, e conexões pela rede privada (`*.railway.internal`)
+não exigem `ssl-mode`. Se `ALLOWED_HOSTS` ficar vazio, a aplicação usa
+`RAILWAY_PUBLIC_DOMAIN`, e o host do health check do Railway
+(`healthcheck.railway.app`) é aceito automaticamente.
+
+Se a interface abrir mas não mostrar dados, confira nos logs do deploy a linha
+`Banco conectado: ...` (mostra o banco em uso, sem a senha) ou a mensagem
+`Falha ao conectar/inicializar o banco`. Um banco novo começa vazio: os dados
+do SQLite local não são copiados automaticamente.
+
 O deploy precisa ser iniciado e receber as variáveis pelo painel da sua conta
 Railway. Não compartilhe `.env`, senha do banco, JWT ou credenciais SMTP no chat.
 

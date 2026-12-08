@@ -1,3 +1,4 @@
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -7,15 +8,37 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
-from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from thaf_api.auth import initialize_bootstrap_token, router as auth_router
-from thaf_api.core.database import SessionLocal
+from thaf_api.core.database import SessionLocal, normalize_database_url
 from thaf_api.core.initialization import initialize_database
 from thaf_api.dashboard import router as dashboard_router
 from thaf_api.resources import RESOURCES, make_resource_router, reference_router
 from thaf_api.security import get_session
+
+
+logger = logging.getLogger("uvicorn.error")
+
+# O health check do Railway envia este Host; sem ele o TrustedHostMiddleware
+# responde 400 e o deploy nunca fica saudável.
+RAILWAY_HEALTHCHECK_HOST = "healthcheck.railway.app"
+
+
+def _is_railway_private_host(host: str | None) -> bool:
+    return bool(host) and host.endswith(".railway.internal")
+
+
+def _configured_allowed_hosts() -> list[str]:
+    hosts = []
+    for host in os.getenv("ALLOWED_HOSTS", "").split(","):
+        host = host.strip().removeprefix("https://").removeprefix("http://")
+        host = host.split("/", 1)[0]
+        if host:
+            hosts.append(host)
+    if not hosts and os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip():
+        hosts.append(os.environ["RAILWAY_PUBLIC_DOMAIN"].strip())
+    return hosts
 
 
 def validate_production_configuration() -> list[str] | None:
@@ -26,7 +49,9 @@ def validate_production_configuration() -> list[str] | None:
         raise RuntimeError(
             "Em produção, JWT_SECRET_KEY deve conter pelo menos 32 caracteres."
         )
-    database_url = make_url(os.getenv("DATABASE_URL", "sqlite:///./thaf.db"))
+    database_url = normalize_database_url(
+        os.getenv("DATABASE_URL", "sqlite:///./thaf.db")
+    )
     if database_url.get_backend_name() not in {"postgresql", "mysql"}:
         raise RuntimeError(
             "A configuração de produção exige PostgreSQL ou MySQL."
@@ -34,6 +59,7 @@ def validate_production_configuration() -> list[str] | None:
     if (
         database_url.get_backend_name() == "mysql"
         and str(database_url.query.get("ssl-mode", "")).upper() != "REQUIRED"
+        and not _is_railway_private_host(database_url.host)
     ):
         raise RuntimeError("MySQL em produção exige ssl-mode=REQUIRED.")
     if not database_url.password or len(database_url.password) < 32:
@@ -41,11 +67,7 @@ def validate_production_configuration() -> list[str] | None:
             "A senha do banco deve conter pelo menos 32 caracteres em produção."
         )
 
-    allowed_hosts = [
-        host.strip()
-        for host in os.getenv("ALLOWED_HOSTS", "").split(",")
-        if host.strip()
-    ]
+    allowed_hosts = _configured_allowed_hosts()
     if not allowed_hosts or "*" in allowed_hosts or any(
         host.startswith("*.") for host in allowed_hosts
     ):
@@ -81,7 +103,24 @@ def validate_production_configuration() -> list[str] | None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    initialize_database()
+    try:
+        initialize_database()
+    except Exception:
+        url = normalize_database_url(os.getenv("DATABASE_URL", "sqlite:///./thaf.db"))
+        logger.exception(
+            "Falha ao conectar/inicializar o banco (%s em %s:%s/%s). Verifique "
+            "DATABASE_URL, certificado CA e se o banco aceita conexões do Railway.",
+            url.get_backend_name(),
+            url.host,
+            url.port,
+            url.database,
+        )
+        raise
+    logger.info(
+        "Banco conectado: %s", normalize_database_url(
+            os.getenv("DATABASE_URL", "sqlite:///./thaf.db")
+        ).render_as_string(hide_password=True)
+    )
     with SessionLocal() as session:
         initialize_bootstrap_token(session)
     yield
@@ -98,7 +137,10 @@ app = FastAPI(
     openapi_url=None if production_hosts is not None else "/openapi.json",
 )
 if production_hosts is not None:
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=production_hosts)
+    trusted_hosts = list(production_hosts)
+    if os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PUBLIC_DOMAIN"):
+        trusted_hosts.append(RAILWAY_HEALTHCHECK_HOST)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=trusted_hosts)
 
 
 @app.middleware("http")

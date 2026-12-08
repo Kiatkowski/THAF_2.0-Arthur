@@ -47,3 +47,36 @@ def test_mysql_url_accepts_inline_ca_certificate(monkeypatch):
 
     create_context.assert_called_once_with(cafile=None, cadata=ca_pem)
     assert options["connect_args"]["ssl"] is context
+
+
+@pytest.mark.parametrize(
+    "raw_url",
+    [
+        "postgresql://user:pass@postgres.railway.internal:5432/railway",
+        "postgres://user:pass@postgres.railway.internal:5432/railway",
+        '  "postgresql://user:pass@postgres.railway.internal:5432/railway"  ',
+    ],
+)
+def test_railway_postgres_url_uses_installed_psycopg_driver(raw_url):
+    url, _ = _engine_configuration(raw_url)
+
+    assert url.drivername == "postgresql+psycopg"
+    assert url.host == "postgres.railway.internal"
+
+
+def test_inline_ca_certificate_accepts_escaped_newlines(monkeypatch):
+    monkeypatch.delenv("DATABASE_SSL_CA", raising=False)
+    monkeypatch.setenv(
+        "DATABASE_SSL_CA_PEM",
+        "-----BEGIN CERTIFICATE-----\\ndata\\n-----END CERTIFICATE-----",
+    )
+    with patch("thaf_api.core.database.ssl.create_default_context") as create_context:
+        _engine_configuration(
+            "mysql://avnadmin:password@mysql.example.com:15574/defaultdb"
+            "?ssl-mode=REQUIRED"
+        )
+
+    create_context.assert_called_once_with(
+        cafile=None,
+        cadata="-----BEGIN CERTIFICATE-----\ndata\n-----END CERTIFICATE-----",
+    )

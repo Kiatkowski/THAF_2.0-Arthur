@@ -596,3 +596,28 @@ def test_students_can_only_view_their_own_requests(client):
     }
     attempt_rows = client.get("/api/v1/tentativas_login", headers=student_headers)
     assert attempt_rows.status_code == 403
+
+
+def test_production_configuration_accepts_railway_defaults(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET_KEY", "a" * 48)
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        f"postgres://user:{'p' * 32}@postgres.railway.internal:5432/railway",
+    )
+    monkeypatch.delenv("ALLOWED_HOSTS", raising=False)
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "thaf.up.railway.app")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_FROM", "thaf@example.com")
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+
+    assert validate_production_configuration() == ["thaf.up.railway.app"]
+
+    monkeypatch.setenv("ALLOWED_HOSTS", "https://thaf.example.com/")
+    assert validate_production_configuration() == ["thaf.example.com"]
+
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        f"mysql://root:{'p' * 32}@mysql.railway.internal:3306/railway",
+    )
+    assert validate_production_configuration() == ["thaf.example.com"]
