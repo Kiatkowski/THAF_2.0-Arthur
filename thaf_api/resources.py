@@ -3,7 +3,18 @@ from datetime import date, datetime, time, timedelta
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
-from sqlalchemy import DateTime, String, cast, func, or_, select
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    Integer,
+    String,
+    case,
+    cast,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.inspection import inspect
 from sqlalchemy.orm import Session
@@ -31,6 +42,7 @@ from thaf_api.permissions import (
     require_resource_write,
 )
 from thaf_api.schemas import (
+    HIDDEN_FIELDS,
     PageResponse,
     request_schemas,
     validate_student_email,
@@ -74,6 +86,59 @@ DATE_FILTER_COLUMNS = {
     CalendarioPreventivo: "data_proxima_execucao",
     Maquina: "ultima_manutencao",
 }
+
+
+def _sortable_column(table, name: str):
+    if name in HIDDEN_FIELDS or name not in table.c:
+        raise HTTPException(
+            status_code=422,
+            detail="Não é possível ordenar ou filtrar por este campo.",
+        )
+    return table.c[name]
+
+
+def _order_expression(table, sort: str, descending: bool):
+    column = _sortable_column(table, sort)
+    expression = column
+    if isinstance(column.type, Enum) and column.type.enums:
+        # Ordena pela ordem lógica do Enum (ex.: Baixa < Média < Alta),
+        # e não pela ordem alfabética.
+        expression = case(
+            {value: index for index, value in enumerate(column.type.enums)},
+            value=column,
+            else_=len(column.type.enums),
+        )
+    ordered = expression.desc() if descending else expression.asc()
+    # Valores vazios sempre vão para o fim da lista.
+    return [case((column.is_(None), 1), else_=0), ordered]
+
+
+def _field_condition(table, name: str, value: str):
+    column = _sortable_column(table, name)
+    column_type = column.type
+    if value == "":
+        return column.is_(None)
+    if isinstance(column_type, Boolean):
+        if value.lower() not in {"true", "false"}:
+            raise HTTPException(status_code=422, detail="Valor de filtro inválido.")
+        return column.is_(value.lower() == "true")
+    if isinstance(column_type, Integer):
+        try:
+            return column == int(value)
+        except ValueError:
+            raise HTTPException(
+                status_code=422, detail="Valor de filtro inválido."
+            ) from None
+    if isinstance(column_type, DateTime):
+        try:
+            day = date.fromisoformat(value[:10])
+        except ValueError:
+            raise HTTPException(
+                status_code=422, detail="Valor de filtro inválido."
+            ) from None
+        start = datetime.combine(day, time.min)
+        return (column >= start) & (column < start + timedelta(days=1))
+    return cast(column, String) == value
 
 
 @reference_router.get(
@@ -224,11 +289,20 @@ def make_resource_router(model):
         profile_id: int | None = Query(default=None, ge=1),
         date_from: date | None = Query(default=None),
         date_to: date | None = Query(default=None),
+        sort: str | None = Query(default=None, max_length=64),
+        order: str = Query(default="asc", pattern="^(asc|desc)$"),
+        field: str | None = Query(default=None, max_length=64),
+        value: str | None = Query(default=None, max_length=255),
         session: Session = Depends(get_session),
         user: Usuario = Depends(get_current_user),
     ):
         role = require_resource_read(model, user, session)
         conditions = []
+        if field is not None:
+            conditions.append(_field_condition(table, field, value or ""))
+        ordering = (
+            _order_expression(table, sort, order == "desc") if sort else []
+        )
         owner_field = OWNER_FIELDS.get(model)
         if role == "aluno" and owner_field:
             conditions.append(getattr(model, owner_field) == user.id_usuario)
@@ -256,7 +330,7 @@ def make_resource_router(model):
         )
         total = session.scalar(count_query) or 0
         rows = session.scalars(
-            query.order_by(primary_key).limit(limit).offset(offset)
+            query.order_by(*ordering, primary_key).limit(limit).offset(offset)
         ).all()
         return {
             "items": [

@@ -275,6 +275,8 @@ let currentResource = null;
 let currentOffset = 0;
 let currentQuery = "";
 let currentFilters = {};
+let currentSort = null;
+let currentFieldFilter = null;
 let authMode = "login";
 let pendingMfaChallenge = null;
 let searchTimer = null;
@@ -713,7 +715,46 @@ function renderCell(value, name, relationshipLabels = {}) {
     : badge;
 }
 
-function makeTable(rows, config, actions = false, relationshipLabels = {}) {
+const DATE_COLUMNS = new Set(["criado_em", "ultima_manutencao", "data_execucao", "data_proxima_execucao"]);
+
+function isFilterableColumn(config, name) {
+  const field = (config.fields || []).find((item) => item.name === name);
+  if (field?.ref || field?.type === "select") return true;
+  if (name === config.dateField && DATE_COLUMNS.has(name)) return true;
+  return name === "sucesso" || name === "acao" || name === "periodo_turma" || name === "frequencia_calendario";
+}
+
+function localDateKey(value, name) {
+  if (name.startsWith("data_")) return String(value).slice(0, 10);
+  const date = parseApiTimestamp(value);
+  if (Number.isNaN(date.valueOf())) return String(value).slice(0, 10);
+  return date.toLocaleDateString("en-CA", { timeZone: BRAZIL_TIME_ZONE });
+}
+
+function sortHeader(config, name) {
+  const label = escapeHtml(fieldLabel(config, name));
+  const active = currentSort?.field === name;
+  const arrow = active ? (currentSort.order === "asc" ? "▲" : "▼") : "↕";
+  const nextHint = !active ? "crescente" : currentSort.order === "asc" ? "decrescente" : "sem ordenação";
+  return `<th aria-sort="${active ? (currentSort.order === "asc" ? "ascending" : "descending") : "none"}">
+    <button class="sort-header${active ? " is-active" : ""}" type="button" data-sort="${escapeHtml(name)}" title="Clique para ordenar (${nextHint})">
+      ${label}<span class="sort-arrow" aria-hidden="true">${arrow}</span>
+    </button>
+  </th>`;
+}
+
+function filterableCell(config, row, name, relationshipLabels) {
+  const content = renderCell(row[name], name, relationshipLabels);
+  const value = row[name];
+  if (!isFilterableColumn(config, name) || value === null || value === undefined || value === "") return content;
+  const filterValue = DATE_COLUMNS.has(name) ? localDateKey(value, name) : String(value);
+  let display = relationshipLabels[name]?.[String(value)] ?? value;
+  if (name === "sucesso") display = value ? "Sim" : "Não";
+  if (DATE_COLUMNS.has(name)) display = formatDateOnly(filterValue) || filterValue;
+  return `<button class="cell-filter" type="button" data-filter-field="${escapeHtml(name)}" data-filter-value="${escapeHtml(filterValue)}" data-filter-label="${escapeHtml(display)}" title="Filtrar por ${escapeHtml(fieldLabel(config, name))}: ${escapeHtml(display)}">${content}</button>`;
+}
+
+function makeTable(rows, config, actions = false, relationshipLabels = {}, interactive = false) {
   const columns = config.columns || [];
   if (!rows.length) {
     return `<div class="empty-state">Nenhum registro encontrado.</div>`;
@@ -721,11 +762,11 @@ function makeTable(rows, config, actions = false, relationshipLabels = {}) {
   return `
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr>${columns.map((name) => `<th>${escapeHtml(fieldLabel(config, name))}</th>`).join("")}${actions ? "<th></th>" : ""}</tr></thead>
+        <thead><tr>${columns.map((name) => interactive ? sortHeader(config, name) : `<th>${escapeHtml(fieldLabel(config, name))}</th>`).join("")}${actions ? "<th></th>" : ""}</tr></thead>
         <tbody>
           ${rows.map((row) => `
             <tr>
-              ${columns.map((name) => `<td class="${name === config.primary ? "cell-primary" : ""}">${renderCell(row[name], name, relationshipLabels)}</td>`).join("")}
+              ${columns.map((name) => `<td class="${name === config.primary ? "cell-primary" : ""}">${interactive ? filterableCell(config, row, name, relationshipLabels) : renderCell(row[name], name, relationshipLabels)}</td>`).join("")}
               ${actions ? `<td><div class="row-actions">
                 ${canWrite(currentResource, "update") ? `<button class="row-action" type="button" data-row-action="edit" data-id="${escapeHtml(row[config.id])}">Editar</button>` : `<button class="row-action" type="button" data-row-action="view" data-id="${escapeHtml(row[config.id])}">Ver</button>`}
                 ${canWrite(currentResource, "delete") ? `<button class="row-action danger" type="button" data-row-action="delete" data-id="${escapeHtml(row[config.id])}">Excluir</button>` : ""}
@@ -788,9 +829,17 @@ async function showDashboard() {
   }
 }
 
-async function getCollection(resource, offset = 0, query = "", limit = PAGE_SIZE, filters = {}) {
+async function getCollection(resource, offset = 0, query = "", limit = PAGE_SIZE, filters = {}, options = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (query.trim()) params.set("q", query.trim());
+  if (options.sort) {
+    params.set("sort", options.sort.field);
+    params.set("order", options.sort.order);
+  }
+  if (options.fieldFilter) {
+    params.set("field", options.fieldFilter.field);
+    params.set("value", options.fieldFilter.value);
+  }
   for (const [name, value] of Object.entries(filters)) {
     if (value) params.set(name, value);
   }
@@ -856,6 +905,8 @@ function navigate(key) {
   currentOffset = 0;
   currentQuery = "";
   currentFilters = {};
+  currentSort = null;
+  currentFieldFilter = null;
   renderResource();
 }
 
@@ -914,6 +965,8 @@ async function renderResource() {
       </div>
     </div>
     ${filterControls ? `<div class="filter-toolbar">${filterControls}</div>` : ""}
+    <p class="table-tip">Dica: clique no título de uma coluna para ordenar, ou em um valor da tabela para filtrar por ele.</p>
+    <div id="active-filters" class="active-filters"></div>
     <section class="table-panel">
       <div id="resource-table"><div class="loading-state"><span class="spinner"></span>Carregando registros...</div></div>
       <div id="resource-pagination"></div>
@@ -936,6 +989,18 @@ async function renderResource() {
   };
   pageContent.querySelectorAll("#profile-filter, #date-from-filter, #date-to-filter")
     .forEach((input) => input.addEventListener("change", updateFilters));
+  pageContent.querySelector("#active-filters").addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-clear]");
+    if (!chip) return;
+    if (chip.dataset.clear === "field") currentFieldFilter = null;
+    if (chip.dataset.clear === "date") {
+      currentFilters = { ...currentFilters, date_from: "", date_to: "" };
+      pageContent.querySelectorAll("#date-from-filter, #date-to-filter").forEach((input) => { input.value = ""; });
+    }
+    if (chip.dataset.clear === "sort") currentSort = null;
+    currentOffset = 0;
+    loadResourceRows();
+  });
   if (key === "usuarios") {
     try {
       const profiles = await getAllCollection("perfis");
@@ -1085,6 +1150,39 @@ async function refreshCurrentResource() {
   }
 }
 
+function applyCellFilter(config, data) {
+  const field = data.filterField;
+  if (field === config.dateField && DATE_COLUMNS.has(field)) {
+    currentFilters = { ...currentFilters, date_from: data.filterValue, date_to: data.filterValue };
+    const from = pageContent.querySelector("#date-from-filter");
+    const to = pageContent.querySelector("#date-to-filter");
+    if (from) from.value = data.filterValue;
+    if (to) to.value = data.filterValue;
+  } else if (currentFieldFilter?.field === field && currentFieldFilter.value === data.filterValue) {
+    currentFieldFilter = null;
+  } else {
+    currentFieldFilter = { field, value: data.filterValue, label: data.filterLabel };
+  }
+  currentOffset = 0;
+  loadResourceRows();
+}
+
+function renderActiveFilters(config) {
+  const container = document.querySelector("#active-filters");
+  if (!container) return;
+  const chips = [];
+  if (currentFieldFilter) {
+    chips.push(`<button class="filter-chip" type="button" data-clear="field" title="Remover filtro">${escapeHtml(fieldLabel(config, currentFieldFilter.field))}: <strong>${escapeHtml(currentFieldFilter.label)}</strong><span aria-hidden="true">✕</span></button>`);
+  }
+  if (currentFilters.date_from && currentFilters.date_from === currentFilters.date_to && config.dateField) {
+    chips.push(`<button class="filter-chip" type="button" data-clear="date" title="Remover filtro">${escapeHtml(fieldLabel(config, config.dateField))}: <strong>${escapeHtml(formatDateOnly(currentFilters.date_from) || currentFilters.date_from)}</strong><span aria-hidden="true">✕</span></button>`);
+  }
+  if (currentSort) {
+    chips.push(`<button class="filter-chip" type="button" data-clear="sort" title="Remover ordenação">Ordenado por ${escapeHtml(fieldLabel(config, currentSort.field))} <strong>${currentSort.order === "asc" ? "▲ crescente" : "▼ decrescente"}</strong><span aria-hidden="true">✕</span></button>`);
+  }
+  container.innerHTML = chips.join("");
+}
+
 async function loadResourceRows() {
   if (!currentResource) return;
   const key = currentResource;
@@ -1094,7 +1192,10 @@ async function loadResourceRows() {
   table.innerHTML = `<div class="loading-state"><span class="spinner"></span>Carregando registros...</div>`;
   try {
     const [result, relationshipLabels] = await Promise.all([
-      getCollection(key, currentOffset, currentQuery, PAGE_SIZE, currentFilters),
+      getCollection(key, currentOffset, currentQuery, PAGE_SIZE, currentFilters, {
+        sort: currentSort,
+        fieldFilter: currentFieldFilter,
+      }),
       loadRelationshipLabels(config),
     ]);
     if (key !== currentResource || !document.querySelector("#resource-table")) return;
@@ -1103,7 +1204,22 @@ async function loadResourceRows() {
       config,
       canWrite(key, "update") || canWrite(key, "delete"),
       relationshipLabels,
+      true,
     );
+    renderActiveFilters(config);
+    table.querySelectorAll("[data-sort]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const field = button.dataset.sort;
+        if (currentSort?.field !== field) currentSort = { field, order: "asc" };
+        else if (currentSort.order === "asc") currentSort = { field, order: "desc" };
+        else currentSort = null;
+        currentOffset = 0;
+        loadResourceRows();
+      });
+    });
+    table.querySelectorAll("[data-filter-field]").forEach((button) => {
+      button.addEventListener("click", () => applyCellFilter(config, button.dataset));
+    });
     const from = result.total ? currentOffset + 1 : 0;
     const to = Math.min(currentOffset + result.items.length, result.total);
     document.querySelector("#resource-pagination").innerHTML = `

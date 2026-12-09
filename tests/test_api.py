@@ -666,3 +666,67 @@ def test_public_turma_list_and_register_with_turma(client):
         headers={"Authorization": f"Bearer {registered.json()['access_token']}"},
     )
     assert me.json()["turma_id"] == turma_id
+
+
+def test_resource_sorting_and_field_filters(client):
+    headers = create_coordinator(client)
+    sector_id = client.post(
+        "/api/v1/setores", headers=headers, json={"nome_setor": "Solda"}
+    ).json()["id_setor"]
+    machine_id = client.post(
+        "/api/v1/maquinas",
+        headers=headers,
+        json={"setor_id": sector_id, "tag_maquina": "S-01", "nome_maquina": "Solda"},
+    ).json()["id_maquina"]
+    me = client.get("/api/v1/auth/me", headers=headers).json()
+    for priority in ("Média", "Alta", "Baixa", "Alta"):
+        response = client.post(
+            "/api/v1/solicitacoes_servico",
+            headers=headers,
+            json={
+                "maquina_id": machine_id,
+                "solicitante_id": me["id_usuario"],
+                "descricao_problema": f"Problema {priority}",
+                "prioridade_ss": priority,
+                "tipo_manutencao": "Corretiva",
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    ascending = client.get(
+        "/api/v1/solicitacoes_servico?sort=prioridade_ss&order=asc", headers=headers
+    )
+    assert ascending.status_code == 200
+    assert [item["prioridade_ss"] for item in ascending.json()["items"]] == [
+        "Baixa", "Média", "Alta", "Alta"
+    ]
+    descending = client.get(
+        "/api/v1/solicitacoes_servico?sort=prioridade_ss&order=desc", headers=headers
+    )
+    assert [item["prioridade_ss"] for item in descending.json()["items"]] == [
+        "Alta", "Alta", "Média", "Baixa"
+    ]
+
+    only_high = client.get(
+        "/api/v1/solicitacoes_servico?field=prioridade_ss&value=Alta", headers=headers
+    )
+    assert only_high.json()["total"] == 2
+    by_machine = client.get(
+        f"/api/v1/solicitacoes_servico?field=maquina_id&value={machine_id}",
+        headers=headers,
+    )
+    assert by_machine.json()["total"] == 4
+    today = datetime.now(timezone.utc).date().isoformat()
+    by_day = client.get(
+        f"/api/v1/solicitacoes_servico?field=criado_em&value={today}", headers=headers
+    )
+    assert by_day.json()["total"] == 4
+
+    hidden = client.get(
+        "/api/v1/usuarios?sort=senha_hash", headers=headers
+    )
+    assert hidden.status_code == 422
+    unknown = client.get(
+        "/api/v1/solicitacoes_servico?field=nao_existe&value=1", headers=headers
+    )
+    assert unknown.status_code == 422
