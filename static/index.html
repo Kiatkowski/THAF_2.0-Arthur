@@ -6,11 +6,26 @@
     <meta name="theme-color" content="#4169e1">
     <meta name="description" content="THAF — gestão de oficina, estoque e manutenção.">
     <title>THAF | Gestão de oficina</title>
-    <link rel="icon" href="/favicon.svg?v=8" type="image/svg+xml">
-    <link rel="stylesheet" href="/styles.css?v=8">
-    <script src="/app.js?v=8" defer></script>
+    <link rel="icon" href="/favicon.svg?v=9" type="image/svg+xml">
+    <link rel="stylesheet" href="/styles.css?v=9">
+    <script src="/app.js?v=9" defer></script>
   </head>
   <body>
+    <div id="intro-screen" class="intro-screen" role="presentation" aria-hidden="true">
+      <div class="intro-glow"></div>
+      <div class="intro-stage">
+        <svg class="intro-mark" viewBox="0 0 48 48">
+          <polygon class="intro-nut-fill" points="24,4 41.3,14 41.3,34 24,44 6.7,34 6.7,14"/>
+          <polygon class="intro-nut-line" pathLength="100" points="24,4 41.3,14 41.3,34 24,44 6.7,34 6.7,14"/>
+          <path class="intro-letter" d="M14.5 15.5h19v5.5h-6.75v13.5h-5.5V21H14.5z"/>
+        </svg>
+        <div class="intro-word">THAF</div>
+        <div class="intro-sub">MANUTENÇÃO</div>
+        <div class="intro-bar"><span></span></div>
+      </div>
+      <button id="intro-skip" class="intro-skip" type="button">Pular</button>
+    </div>
+    <script src="/intro.js?v=9"></script>
     <div id="auth-screen" class="auth-screen">
       <section class="auth-aside">
         <a class="brand brand-light" href="/" aria-label="THAF início">
