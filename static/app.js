@@ -387,7 +387,7 @@ function setAuthMode(mode) {
       { name: "nome_usuario", label: "Nome completo", type: "text", placeholder: "Seu nome", required: true, maxLength: 100 },
       { name: "email_usuario", label: "E-mail", type: "email", placeholder: `voce@${STUDENT_EMAIL_DOMAIN}`, required: true, maxLength: 100, autocomplete: "username", studentDomain: true, hint: `Alunos: use somente @${STUDENT_EMAIL_DOMAIN}.` },
       { name: "senha", label: "Senha", type: "password", placeholder: "Mínimo de 12 caracteres", required: true, minLength: 12, autocomplete: "new-password" },
-      { name: "turma_id", label: "Turma (opcional)", type: "number", placeholder: "Identificador da turma" },
+      { name: "turma_id", label: "Turma (opcional)", type: "select", placeholder: "Selecione sua turma", hint: "Escolha na lista. Se sua turma não aparecer, fale com a coordenação." },
     ],
     bootstrap: [
       { name: "token", label: "Token de configuração", type: "password", placeholder: "Token exibido no log do servidor", required: true },
@@ -416,7 +416,15 @@ function setAuthMode(mode) {
     : isMfa ? "Verificar código"
       : mode === "register" ? "Criar conta" : "Entrar";
   document.querySelector("#auth-error").textContent = "";
-  authFields.innerHTML = fields.map((field) => `
+  authFields.innerHTML = fields.map((field) => field.type === "select" ? `
+    <label class="field">
+      <span class="field-label">${escapeHtml(field.label)}</span>
+      <select class="select" name="${escapeHtml(field.name)}" ${field.required ? "required" : ""} data-turma-select="true" disabled>
+        <option value="">Carregando turmas...</option>
+      </select>
+      ${field.hint ? `<span class="field-hint">${escapeHtml(field.hint)}</span>` : ""}
+    </label>
+  ` : `
     <label class="field">
       <span class="field-label">${escapeHtml(field.label)}</span>
       <input class="input" name="${escapeHtml(field.name)}" type="${escapeHtml(field.type)}"
@@ -433,6 +441,23 @@ function setAuthMode(mode) {
   if (mode === "register") {
     const emailInput = authFields.querySelector("[data-student-domain]");
     emailInput?.addEventListener("input", () => updateStudentEmailValidity(emailInput));
+    loadRegisterTurmas();
+  }
+}
+
+async function loadRegisterTurmas() {
+  const select = authFields.querySelector("[data-turma-select]");
+  if (!select) return;
+  try {
+    const turmas = await request("/auth/turmas", { auth: false });
+    if (!select.isConnected) return;
+    select.innerHTML = `<option value="">${turmas.length ? "Selecione sua turma" : "Nenhuma turma cadastrada"}</option>` +
+      turmas.map((turma) => `<option value="${escapeHtml(String(turma.id_turma))}">${escapeHtml(turma.codigo_turma)} (${escapeHtml(turma.periodo_turma)})</option>`).join("");
+  } catch {
+    if (!select.isConnected) return;
+    select.innerHTML = '<option value="">Não foi possível carregar as turmas</option>';
+  } finally {
+    if (select.isConnected) select.disabled = false;
   }
 }
 

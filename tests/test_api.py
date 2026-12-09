@@ -621,3 +621,48 @@ def test_production_configuration_accepts_railway_defaults(monkeypatch):
         f"mysql://root:{'p' * 32}@mysql.railway.internal:3306/railway",
     )
     assert validate_production_configuration() == ["thaf.example.com"]
+
+
+def test_public_turma_list_and_register_with_turma(client):
+    headers = create_coordinator(client)
+    assert client.get("/api/v1/auth/turmas").json() == []
+    created = client.post(
+        "/api/v1/turmas",
+        headers=headers,
+        json={"codigo_turma": "TDS-2026", "periodo_turma": "Noturno"},
+    )
+    assert created.status_code == 201
+    turma_id = created.json()["id_turma"]
+
+    turmas = client.get("/api/v1/auth/turmas")
+    assert turmas.status_code == 200
+    assert turmas.json() == [
+        {"id_turma": turma_id, "codigo_turma": "TDS-2026", "periodo_turma": "Noturno"}
+    ]
+
+    invalid = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nome_usuario": "Aluno turma errada",
+            "email_usuario": "turma-errada@estudante.sesisenai.org.br",
+            "senha": "senha-segura-de-teste",
+            "turma_id": turma_id + 999,
+        },
+    )
+    assert invalid.status_code == 422
+
+    registered = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nome_usuario": "Aluno com turma",
+            "email_usuario": "com-turma@estudante.sesisenai.org.br",
+            "senha": "senha-segura-de-teste",
+            "turma_id": turma_id,
+        },
+    )
+    assert registered.status_code == 201
+    me = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {registered.json()['access_token']}"},
+    )
+    assert me.json()["turma_id"] == turma_id

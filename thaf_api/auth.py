@@ -17,6 +17,7 @@ from thaf_api.models import (
     LogAuditoria,
     Perfil,
     TentativaLogin,
+    Turma,
     Usuario,
 )
 from thaf_api.schemas import (
@@ -26,6 +27,7 @@ from thaf_api.schemas import (
     MfaVerifyRequest,
     RegisterRequest,
     TokenResponse,
+    TurmaOption,
     UserSummary,
 )
 from thaf_api.email_mfa import send_login_code
@@ -311,6 +313,20 @@ def bootstrap(
     )
 
 
+@router.get("/turmas", response_model=list[TurmaOption])
+def list_turmas(session: Session = Depends(get_session)):
+    """Lista pública das turmas para a seleção no cadastro."""
+    rows = session.execute(
+        select(Turma.id_turma, Turma.codigo_turma, Turma.periodo_turma).order_by(
+            Turma.codigo_turma
+        )
+    ).all()
+    return [
+        TurmaOption(id_turma=r.id_turma, codigo_turma=r.codigo_turma, periodo_turma=r.periodo_turma)
+        for r in rows
+    ]
+
+
 @router.post("/register", response_model=TokenResponse, status_code=201)
 def register(
     payload: RegisterRequest,
@@ -326,6 +342,8 @@ def register(
         )
     ):
         raise HTTPException(status_code=409, detail="Este e-mail já está cadastrado.")
+    if payload.turma_id is not None and session.get(Turma, payload.turma_id) is None:
+        raise HTTPException(status_code=422, detail="Turma selecionada não existe.")
     profile_id = session.scalar(
         select(Perfil.id_perfil).where(func.lower(Perfil.nome_perfil) == "aluno")
     )
