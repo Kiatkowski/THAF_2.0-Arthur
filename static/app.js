@@ -652,10 +652,22 @@ function formatValue(value, fieldName = "") {
   return String(value);
 }
 
+const BADGE_CLASSES = {
+  baixa: "badge-prio badge-prio-low",
+  media: "badge-prio badge-prio-medium",
+  alta: "badge-prio badge-prio-high",
+  critica: "badge-prio badge-prio-critical",
+  corretiva: "badge-type-corrective",
+  preventiva: "badge-type-preventive",
+  preditiva: "badge-type-predictive",
+  melhoria: "badge-type-improvement",
+  sim: "badge-success",
+  nao: "badge-danger",
+};
+
 function badgeClass(value) {
-  const normalized = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  if (/crit/.test(normalized)) return "badge-danger";
-  return "badge-neutral";
+  const normalized = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  return BADGE_CLASSES[normalized] || "badge-neutral";
 }
 
 function renderCell(value, name, relationshipLabels = {}) {
