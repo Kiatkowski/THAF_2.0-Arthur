@@ -10,7 +10,5 @@
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 400);
   }
   if (seen || reduce) { el.parentNode.removeChild(el); return; }
-  el.addEventListener("click", done);
-  document.addEventListener("keydown", done, { once: true });
   setTimeout(done, 2700);
 })();
