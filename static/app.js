@@ -1344,6 +1344,184 @@ async function renderField(field, record, mode) {
   </label>`;
 }
 
+const PHOTO_RESOURCE = "solicitacoes_servico";
+const PHOTO_MAX_COUNT = 10;
+const PHOTO_MAX_DIMENSION = 1600;
+let modalObjectUrls = [];
+
+function trackObjectUrl(url) {
+  modalObjectUrls.push(url);
+  return url;
+}
+
+function photoPath(id, photoId = "") {
+  return `/${PHOTO_RESOURCE}/${encodeURIComponent(id)}/fotos${photoId ? `/${encodeURIComponent(photoId)}` : ""}`;
+}
+
+async function photoFetch(path, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${API_ROOT}${path}`, {
+      ...options,
+      headers: { ...(options.headers || {}), Authorization: `Bearer ${accessToken}` },
+    });
+  } catch {
+    throw new Error("Não foi possível conectar à API. Verifique se o servidor está ativo.");
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    throw new Error(readableError(payload, `Erro HTTP ${response.status}`));
+  }
+  return response;
+}
+
+// Reduz a foto da câmera (que pode ter vários MB) antes de enviar.
+function compressPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const sourceUrl = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      const scale = Math.min(1, PHOTO_MAX_DIMENSION / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(sourceUrl);
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error("Não foi possível processar a foto."))),
+        "image/jpeg",
+        0.82,
+      );
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(sourceUrl);
+      reject(new Error(`Formato de imagem não suportado: ${file.name || "foto"}`));
+    };
+    image.src = sourceUrl;
+  });
+}
+
+async function loadPhotos(id) {
+  const { items } = await (await photoFetch(photoPath(id))).json();
+  return Promise.all(items.map(async (item) => {
+    const blob = await (await photoFetch(photoPath(id, item.id_foto))).blob();
+    return { ...item, url: trackObjectUrl(URL.createObjectURL(blob)) };
+  }));
+}
+
+function photoFieldHtml() {
+  return `<div class="field field-full photo-field">
+    <span class="field-label">Fotos do problema</span>
+    <div class="photo-actions">
+      <label class="button button-secondary photo-pick">
+        <input class="photo-input" type="file" accept="image/*" capture="environment" data-photo-input>
+        📷 Tirar foto
+      </label>
+      <label class="button button-secondary photo-pick">
+        <input class="photo-input" type="file" accept="image/*" multiple data-photo-input>
+        🖼 Escolher do dispositivo
+      </label>
+    </div>
+    <span class="field-hint">No celular ou tablet, “Tirar foto” abre a câmera. Até ${PHOTO_MAX_COUNT} fotos por solicitação.</span>
+    <div class="photo-grid" data-photo-grid></div>
+  </div>`;
+}
+
+function renderPhotoGrid(grid, state) {
+  const visible = [
+    ...state.existing.filter((photo) => !state.removed.has(photo.id_foto)).map((photo) => ({ url: photo.url, key: `e${photo.id_foto}` })),
+    ...state.pending.map((photo, index) => ({ url: photo.url, key: `p${index}` })),
+  ];
+  grid.innerHTML = visible.length
+    ? visible.map((photo) => `<figure class="photo-thumb">
+        <a href="${escapeHtml(photo.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(photo.url)}" alt="Foto da solicitação"></a>
+        <button class="photo-remove" type="button" data-photo-remove="${photo.key}" aria-label="Remover foto">×</button>
+      </figure>`).join("")
+    : `<span class="field-hint">Nenhuma foto adicionada.</span>`;
+  grid.querySelectorAll("[data-photo-remove]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const key = button.dataset.photoRemove;
+      if (key.startsWith("e")) state.removed.add(Number(key.slice(1)));
+      else state.pending.splice(Number(key.slice(1)), 1);
+      renderPhotoGrid(grid, state);
+    });
+  });
+}
+
+async function setupPhotoField(form, record) {
+  const state = { existing: [], removed: new Set(), pending: [] };
+  form.querySelector(".form-grid").insertAdjacentHTML("beforeend", photoFieldHtml());
+  const grid = form.querySelector("[data-photo-grid]");
+  renderPhotoGrid(grid, state);
+  if (record) {
+    grid.innerHTML = `<span class="field-hint">Carregando fotos...</span>`;
+    try {
+      state.existing = await loadPhotos(record[resources[PHOTO_RESOURCE].id]);
+    } catch (error) {
+      showToast(`Não foi possível carregar as fotos: ${error.message}`, true);
+    }
+    renderPhotoGrid(grid, state);
+  }
+  form.querySelectorAll("[data-photo-input]").forEach((input) => {
+    input.addEventListener("change", async () => {
+      const files = [...input.files];
+      input.value = "";
+      for (const file of files) {
+        const total = state.existing.length - state.removed.size + state.pending.length;
+        if (total >= PHOTO_MAX_COUNT) {
+          showToast(`Cada solicitação aceita no máximo ${PHOTO_MAX_COUNT} fotos.`, true);
+          break;
+        }
+        try {
+          const blob = await compressPhoto(file);
+          state.pending.push({ blob, url: trackObjectUrl(URL.createObjectURL(blob)) });
+        } catch (error) {
+          showToast(error.message, true);
+        }
+      }
+      renderPhotoGrid(grid, state);
+    });
+  });
+  return state;
+}
+
+async function savePhotoChanges(id, state) {
+  const failures = [];
+  for (const photoId of state.removed) {
+    try {
+      await photoFetch(photoPath(id, photoId), { method: "DELETE" });
+    } catch (error) {
+      failures.push(error.message);
+    }
+  }
+  for (const photo of state.pending) {
+    try {
+      await photoFetch(photoPath(id), {
+        method: "POST",
+        headers: { "Content-Type": photo.blob.type || "image/jpeg" },
+        body: photo.blob,
+      });
+    } catch (error) {
+      failures.push(error.message);
+    }
+  }
+  if (failures.length) {
+    throw new Error(`Registro salvo, mas ${failures.length} foto(s) não foram salvas: ${failures[0]}`);
+  }
+}
+
+async function showPhotoGallery(container, id) {
+  container.innerHTML = `<span class="field-hint">Carregando fotos...</span>`;
+  try {
+    const photos = await loadPhotos(id);
+    container.innerHTML = photos.length
+      ? photos.map((photo) => `<figure class="photo-thumb"><a href="${escapeHtml(photo.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(photo.url)}" alt="Foto da solicitação"></a></figure>`).join("")
+      : `<span class="field-hint">Nenhuma foto anexada.</span>`;
+  } catch (error) {
+    container.innerHTML = `<span class="field-hint">${escapeHtml(error.message)}</span>`;
+  }
+}
+
 async function openRecordForm(mode, record = null) {
   const key = currentResource;
   const config = resources[key];
@@ -1378,6 +1556,7 @@ async function openRecordForm(mode, record = null) {
   const form = root.querySelector("#record-form");
   if (!form) return;
   form.querySelector(".form-grid").innerHTML = fields.filter(Boolean).join("");
+  const photoState = key === PHOTO_RESOURCE ? await setupPhotoField(form, record) : null;
   form.querySelectorAll("select").forEach((select) => {
     const field = config.fields.find((item) => item.name === select.name);
     if (field?.descriptions) {
@@ -1429,7 +1608,17 @@ async function openRecordForm(mode, record = null) {
     }
     try {
       const path = mode === "create" ? `/${key}` : `/${key}/${encodeURIComponent(record[config.id])}`;
-      await request(path, { method: mode === "create" ? "POST" : "PATCH", body: payload });
+      const saved = await request(path, { method: mode === "create" ? "POST" : "PATCH", body: payload });
+      if (photoState) {
+        try {
+          await savePhotoChanges(saved[config.id], photoState);
+        } catch (photoError) {
+          closeModal();
+          showToast(photoError.message, true);
+          await refreshCurrentResource();
+          return;
+        }
+      }
       if (key === "calendario_preventivo" && payload.data_proxima_execucao) {
         const [year, month] = payload.data_proxima_execucao.split("-").map(Number);
         calendarMonth = new Date(year, month - 1, 1);
@@ -1463,6 +1652,7 @@ function showRecordDetails(record, config, relationshipLabels = {}) {
                 : value;
             return `<div class="field"><span class="field-label">${escapeHtml(fieldLabel(config, key))}</span><span class="input">${escapeHtml(formatValue(relatedValue, key))}</span></div>`;
           }).join("")}
+          ${config === resources[PHOTO_RESOURCE] ? `<div class="field field-full"><span class="field-label">Fotos</span><div class="photo-grid" data-photo-gallery></div></div>` : ""}
         </div><div class="modal-actions"><button class="button button-secondary" type="button" data-close-modal>Fechar</button></div></div>
       </section>
     </div>`;
@@ -1470,6 +1660,8 @@ function showRecordDetails(record, config, relationshipLabels = {}) {
   root.querySelector("[data-modal-backdrop]").addEventListener("click", (event) => {
     if (event.target === event.currentTarget) closeModal();
   });
+  const gallery = root.querySelector("[data-photo-gallery]");
+  if (gallery) showPhotoGallery(gallery, record[config.id]);
 }
 
 function openStockMovementForm(item) {
@@ -1529,6 +1721,8 @@ function openStockMovementForm(item) {
 
 function closeModal() {
   document.querySelector("#modal-root").innerHTML = "";
+  modalObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+  modalObjectUrls = [];
 }
 
 document.addEventListener("keydown", (event) => {

@@ -10,6 +10,7 @@ from thaf_api.models.inventory import (
 )
 from thaf_api.models.maintenance import (
     CalendarioPreventivo,
+    FotoSolicitacao,
     OrdemServico,
     SolicitacaoCompra,
     SolicitacaoServico,
@@ -19,6 +20,7 @@ __all__ = [
     "AlertaEstoque",
     "CalendarioPreventivo",
     "EmailMfaChallenge",
+    "FotoSolicitacao",
     "ItemAlmoxarifado",
     "LogAuditoria",
     "Maquina",

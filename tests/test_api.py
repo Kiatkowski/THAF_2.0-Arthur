@@ -68,7 +68,7 @@ def test_security_headers_are_sent_for_api_responses(client):
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert response.headers["Permissions-Policy"] == (
-        "camera=(), geolocation=(), microphone=()"
+        "camera=(self), geolocation=(), microphone=()"
     )
     assert response.headers["Cache-Control"] == "no-store"
 

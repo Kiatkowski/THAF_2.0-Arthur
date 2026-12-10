@@ -15,6 +15,7 @@ from thaf_api.core.database import SessionLocal, normalize_database_url
 from thaf_api.core.initialization import initialize_database
 from thaf_api.dashboard import router as dashboard_router
 from thaf_api.inventory import router as inventory_router
+from thaf_api.photos import router as photos_router
 from thaf_api.resources import RESOURCES, make_resource_router, reference_router
 from thaf_api.security import get_session
 
@@ -151,7 +152,7 @@ async def apply_security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = (
-        "camera=(), geolocation=(), microphone=()"
+        "camera=(self), geolocation=(), microphone=()"
     )
     if request.url.path.startswith("/api/v1/"):
         response.headers["Cache-Control"] = "no-store"
@@ -159,7 +160,7 @@ async def apply_security_headers(request: Request, call_next):
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'self'; object-src 'none'; "
             "frame-ancestors 'none'; form-action 'self'; script-src 'self'; "
-            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
             "font-src 'self' data:; connect-src 'self'; upgrade-insecure-requests"
         )
         if request.url.scheme == "https":
@@ -201,6 +202,7 @@ app.include_router(auth_router)
 app.include_router(dashboard_router)
 app.include_router(inventory_router)
 app.include_router(reference_router)
+app.include_router(photos_router)
 for resource_model in RESOURCES:
     app.include_router(make_resource_router(resource_model), prefix="/api/v1")
 
