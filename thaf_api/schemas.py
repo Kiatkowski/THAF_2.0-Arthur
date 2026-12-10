@@ -86,6 +86,12 @@ class MfaVerifyRequest(InputModel):
     code: str = Field(pattern=r"^[0-9]{6}$")
 
 
+class TurmaOption(BaseModel):
+    id_turma: int
+    codigo_turma: str
+    periodo_turma: str
+
+
 class UserSummary(BaseModel):
     id_usuario: int
     nome_usuario: str

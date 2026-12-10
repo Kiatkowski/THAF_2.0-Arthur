@@ -3,18 +3,33 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#4169e1">
+    <meta name="theme-color" content="#0f2a6b">
     <meta name="description" content="THAF — gestão de oficina, estoque e manutenção.">
     <title>THAF | Gestão de oficina</title>
-    <link rel="stylesheet" href="/styles.css?v=7">
-    <script src="/app.js?v=7" defer></script>
+    <link rel="icon" href="/favicon.svg?v=11" type="image/svg+xml">
+    <link rel="stylesheet" href="/styles.css?v=11">
+    <script src="/app.js?v=11" defer></script>
   </head>
   <body>
+    <div id="intro-screen" class="intro-screen" role="presentation" aria-hidden="true">
+      <div class="intro-glow"></div>
+      <div class="intro-stage">
+        <svg class="intro-mark" viewBox="0 0 48 48">
+          <polygon class="intro-nut-fill" points="24,4 41.3,14 41.3,34 24,44 6.7,34 6.7,14"/>
+          <polygon class="intro-nut-line" pathLength="100" points="24,4 41.3,14 41.3,34 24,44 6.7,34 6.7,14"/>
+          <path class="intro-letter" d="M14.5 15.5h19v5.5h-6.75v13.5h-5.5V21H14.5z"/>
+        </svg>
+        <div class="intro-word">THAF</div>
+        <div class="intro-sub">MANUTENÇÃO</div>
+        <div class="intro-bar"><span></span></div>
+      </div>
+    </div>
+    <script src="/intro.js?v=11"></script>
     <div id="auth-screen" class="auth-screen">
       <section class="auth-aside">
         <a class="brand brand-light" href="/" aria-label="THAF início">
-          <span class="brand-mark">T</span>
-          <span>THAF<span class="brand-dot">.</span></span>
+          <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><polygon class="brand-mark-shape" points="24,4 41.3,14 41.3,34 24,44 6.7,34 6.7,14"/><path class="brand-mark-letter" d="M14.5 15.5h19v5.5h-6.75v13.5h-5.5V21H14.5z"/></svg>
+          <span class="brand-word">THAF<small>MANUTENÇÃO</small></span>
         </a>
         <div class="auth-copy">
           <span class="eyebrow">GESTÃO INTELIGENTE</span>
@@ -27,8 +42,8 @@
       </section>
       <section class="auth-main">
         <div class="auth-mobile-brand brand">
-          <span class="brand-mark">T</span>
-          <span>THAF<span class="brand-dot">.</span></span>
+          <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><polygon class="brand-mark-shape" points="24,4 41.3,14 41.3,34 24,44 6.7,34 6.7,14"/><path class="brand-mark-letter" d="M14.5 15.5h19v5.5h-6.75v13.5h-5.5V21H14.5z"/></svg>
+          <span class="brand-word">THAF<small>MANUTENÇÃO</small></span>
         </div>
         <div class="auth-card">
           <div class="auth-heading">
@@ -59,8 +74,8 @@
       <aside id="sidebar" class="sidebar">
         <div class="sidebar-top">
           <a class="brand" href="#" data-nav="dashboard">
-            <span class="brand-mark">T</span>
-            <span>THAF<span class="brand-dot">.</span></span>
+            <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><polygon class="brand-mark-shape" points="24,4 41.3,14 41.3,34 24,44 6.7,34 6.7,14"/><path class="brand-mark-letter" d="M14.5 15.5h19v5.5h-6.75v13.5h-5.5V21H14.5z"/></svg>
+            <span class="brand-word">THAF<small>MANUTENÇÃO</small></span>
           </a>
           <button id="sidebar-close" class="icon-button sidebar-close" type="button" aria-label="Fechar menu">×</button>
         </div>
