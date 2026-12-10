@@ -14,6 +14,7 @@ from thaf_api.auth import initialize_bootstrap_token, router as auth_router
 from thaf_api.core.database import SessionLocal, normalize_database_url
 from thaf_api.core.initialization import initialize_database
 from thaf_api.dashboard import router as dashboard_router
+from thaf_api.inventory import router as inventory_router
 from thaf_api.resources import RESOURCES, make_resource_router, reference_router
 from thaf_api.security import get_session
 
@@ -198,6 +199,7 @@ def api_info():
 
 app.include_router(auth_router)
 app.include_router(dashboard_router)
+app.include_router(inventory_router)
 app.include_router(reference_router)
 for resource_model in RESOURCES:
     app.include_router(make_resource_router(resource_model), prefix="/api/v1")
