@@ -6,12 +6,14 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     Time,
     func,
     text,
 )
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column
 
 from thaf_api.core.database import Base
@@ -84,6 +86,36 @@ class SolicitacaoServico(Base):
         nullable=False,
         server_default=func.current_timestamp(),
         onupdate=func.current_timestamp(),
+    )
+
+
+class FotoSolicitacao(Base):
+    """Foto anexada a uma solicitação de serviço.
+
+    A imagem fica guardada no próprio banco para não se perder quando o
+    container do Railway é recriado (o disco dele é temporário).
+    """
+
+    __tablename__ = "fotos_solicitacao"
+
+    id_foto: Mapped[int] = mapped_column(primary_key=True)
+    solicitacao_id: Mapped[int] = mapped_column(
+        ForeignKey("solicitacoes_servico.id_ss", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    enviado_por_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id_usuario", ondelete="SET NULL")
+    )
+    tipo_conteudo: Mapped[str] = mapped_column(String(50), nullable=False)
+    tamanho_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    dados: Mapped[bytes] = mapped_column(
+        LargeBinary().with_variant(mysql.MEDIUMBLOB(), "mysql"),
+        nullable=False,
+        deferred=True,
+    )
+    criado_em: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.current_timestamp()
     )
 
 

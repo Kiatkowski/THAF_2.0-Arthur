@@ -144,6 +144,25 @@ respostas de usuário não incluem o hash da senha. Violações de integridade d
 banco retornam `409 Conflict`. Escritas, alterações e exclusões feitas pela API
 geram registros de auditoria.
 
+### Fotos das solicitações de serviço
+
+Cada solicitação de serviço aceita até 10 fotos (JPEG, PNG ou WebP, até 5 MB
+cada). Na interface, **Tirar foto** abre a câmera no celular ou tablet e
+**Escolher do dispositivo** permite enviar imagens já salvas; antes do envio o
+navegador reduz a foto para no máximo 1600 px. As fotos ficam guardadas no
+banco de dados, por isso não se perdem quando o container do Railway é
+recriado.
+
+- `GET /api/v1/solicitacoes_servico/{id}/fotos` lista as fotos.
+- `POST /api/v1/solicitacoes_servico/{id}/fotos` envia uma foto como corpo
+  bruto da requisição (`Content-Type: image/jpeg`).
+- `GET /api/v1/solicitacoes_servico/{id}/fotos/{id_foto}` devolve a imagem.
+- `DELETE /api/v1/solicitacoes_servico/{id}/fotos/{id_foto}` remove a foto.
+
+Alunos só veem e anexam fotos nas próprias solicitações; professores,
+gestores e coordenadores veem todas. Remover uma foto é permitido à equipe ou a
+quem a enviou.
+
 ## Banco de dados
 
 O esquema é controlado pelo Alembic. `python -m scripts.init_db` aplica as
