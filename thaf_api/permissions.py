@@ -47,6 +47,11 @@ def require_resource_read(model, user: Usuario, session: Session) -> str:
         raise HTTPException(status_code=403, detail="Sem permissão para consultar auditoria.")
     if model is Usuario and role not in {"coordenador", "gestor"}:
         raise HTTPException(status_code=403, detail="Sem permissão para consultar usuários.")
+    if model is AlertaEstoque and role not in STAFF_WRITE_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Alertas de estoque são exclusivos da gestão.",
+        )
     return role
 
 

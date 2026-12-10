@@ -9,7 +9,11 @@ from thaf_api.models import (
     SolicitacaoServico,
     Usuario,
 )
-from thaf_api.permissions import OWNER_FIELDS, require_resource_read
+from thaf_api.permissions import (
+    OWNER_FIELDS,
+    STAFF_WRITE_ROLES,
+    require_resource_read,
+)
 from thaf_api.schemas import DashboardResponse, request_schemas
 from thaf_api.security import get_current_user, get_session
 
@@ -69,12 +73,17 @@ def dashboard(
         "machine_count": session.scalar(select(func.count(Maquina.id_maquina))) or 0,
         "request_count": request_count,
         "open_request_count": open_request_count,
-        "pending_alert_count": session.scalar(
-            select(func.count(AlertaEstoque.id_alerta)).where(
-                AlertaEstoque.status == "Pendente"
+        # Alertas de estoque são exclusivos da gestão (coordenador e gestor).
+        "pending_alert_count": (
+            session.scalar(
+                select(func.count(AlertaEstoque.id_alerta)).where(
+                    AlertaEstoque.status == "Pendente"
+                )
             )
+            or 0
         )
-        or 0,
+        if role in STAFF_WRITE_ROLES
+        else 0,
         "active_preventive_count": session.scalar(
             select(func.count(CalendarioPreventivo.id_calendario)).where(
                 CalendarioPreventivo.status.not_in(("Concluída", "Cancelada"))

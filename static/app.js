@@ -563,6 +563,7 @@ document.querySelector("#bootstrap-toggle").addEventListener("click", () => {
 
 function canRead(resourceKey) {
   if (resourceKey === "usuarios") return ["coordenador", "gestor"].includes(currentUser?.perfil);
+  if (resourceKey === "alertas_estoque") return ["coordenador", "gestor"].includes(currentUser?.perfil);
   if (resourceKey === "logs_auditoria" || resourceKey === "tentativas_login") {
     return ["coordenador", "gestor"].includes(currentUser?.perfil);
   }

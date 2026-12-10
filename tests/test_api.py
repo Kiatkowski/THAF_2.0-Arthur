@@ -730,3 +730,48 @@ def test_resource_sorting_and_field_filters(client):
         "/api/v1/solicitacoes_servico?field=nao_existe&value=1", headers=headers
     )
     assert unknown.status_code == 422
+
+
+def test_stock_alerts_are_only_visible_to_management(client):
+    coordinator_headers = create_coordinator(client)
+    student_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nome_usuario": "Aluno dos Alertas",
+            "email_usuario": "aluno-alertas@estudante.sesisenai.org.br",
+            "senha": "senha-segura-de-teste",
+        },
+    )
+    assert student_response.status_code == 201
+    student_headers = {
+        "Authorization": f"Bearer {student_response.json()['access_token']}"
+    }
+
+    with SessionLocal.begin() as session:
+        item = ItemAlmoxarifado(
+            nome_ferramenta="Broca 8mm",
+            quantidade_atual=0,
+            estoque_minimo=2,
+        )
+        session.add(item)
+        session.flush()
+        alert = AlertaEstoque(item_id=item.id_ferramenta, mensagem_alerta="Estoque baixo")
+        session.add(alert)
+        session.flush()
+        alert_id = alert.id_alerta
+
+    assert client.get("/api/v1/alertas_estoque", headers=student_headers).status_code == 403
+    assert (
+        client.get(f"/api/v1/alertas_estoque/{alert_id}", headers=student_headers).status_code
+        == 403
+    )
+    assert client.get("/api/v1/dashboard", headers=student_headers).json()[
+        "pending_alert_count"
+    ] == 0
+
+    management_list = client.get("/api/v1/alertas_estoque", headers=coordinator_headers)
+    assert management_list.status_code == 200
+    assert management_list.json()["total"] == 1
+    assert client.get("/api/v1/dashboard", headers=coordinator_headers).json()[
+        "pending_alert_count"
+    ] == 1
