@@ -730,3 +730,112 @@ def test_resource_sorting_and_field_filters(client):
         "/api/v1/solicitacoes_servico?field=nao_existe&value=1", headers=headers
     )
     assert unknown.status_code == 422
+
+
+def test_only_non_students_can_change_stock_items(client):
+    coordinator_headers = create_coordinator(client)
+    profiles = client.get("/api/v1/perfis", headers=coordinator_headers).json()["items"]
+    profile_ids = {profile["nome_perfil"]: profile["id_perfil"] for profile in profiles}
+
+    def login_as(role):
+        email = f"{role}-estoque@example.com"
+        created = client.post(
+            "/api/v1/usuarios",
+            headers=coordinator_headers,
+            json={
+                "nome_usuario": f"{role.title()} do Estoque",
+                "email_usuario": email,
+                "senha": "senha-segura-de-teste",
+                "perfil_id": profile_ids[role],
+            },
+        )
+        assert created.status_code == 201
+        response = client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "senha": "senha-segura-de-teste"},
+        )
+        assert response.status_code == 200
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    teacher_headers = login_as("professor")
+    manager_headers = login_as("gestor")
+    student_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nome_usuario": "Aluno do Estoque",
+            "email_usuario": "aluno-estoque@estudante.sesisenai.org.br",
+            "senha": "senha-segura-de-teste",
+        },
+    )
+    assert student_response.status_code == 201
+    student_headers = {
+        "Authorization": f"Bearer {student_response.json()['access_token']}"
+    }
+
+    item_payload = {
+        "nome_ferramenta": "Chave de fenda",
+        "quantidade_atual": 5,
+        "estoque_minimo": 2,
+    }
+    assert client.post(
+        "/api/v1/itens_almoxarifado", headers=student_headers, json=item_payload
+    ).status_code == 403
+
+    created = client.post(
+        "/api/v1/itens_almoxarifado", headers=teacher_headers, json=item_payload
+    )
+    assert created.status_code == 201
+    item_id = created.json()["id_ferramenta"]
+
+    assert client.get(
+        f"/api/v1/itens_almoxarifado/{item_id}", headers=student_headers
+    ).status_code == 200
+    assert client.patch(
+        f"/api/v1/itens_almoxarifado/{item_id}",
+        headers=student_headers,
+        json={"quantidade_atual": 99},
+    ).status_code == 403
+    assert client.delete(
+        f"/api/v1/itens_almoxarifado/{item_id}", headers=student_headers
+    ).status_code == 403
+    assert client.post(
+        f"/api/v1/itens_almoxarifado/{item_id}/movimentacao",
+        headers=student_headers,
+        json={"tipo": "entrada", "quantidade": 1},
+    ).status_code == 403
+
+    updated = client.patch(
+        f"/api/v1/itens_almoxarifado/{item_id}",
+        headers=manager_headers,
+        json={"localizacao_gaveta": "Gaveta 3"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["localizacao_gaveta"] == "Gaveta 3"
+
+    entry = client.post(
+        f"/api/v1/itens_almoxarifado/{item_id}/movimentacao",
+        headers=teacher_headers,
+        json={"tipo": "entrada", "quantidade": 10},
+    )
+    assert entry.status_code == 200
+    assert entry.json()["quantidade_atual"] == 15
+
+    withdrawal = client.post(
+        f"/api/v1/itens_almoxarifado/{item_id}/movimentacao",
+        headers=coordinator_headers,
+        json={"tipo": "saida", "quantidade": 4},
+    )
+    assert withdrawal.status_code == 200
+    assert withdrawal.json()["quantidade_atual"] == 11
+
+    too_much = client.post(
+        f"/api/v1/itens_almoxarifado/{item_id}/movimentacao",
+        headers=coordinator_headers,
+        json={"tipo": "saida", "quantidade": 12},
+    )
+    assert too_much.status_code == 422
+    assert client.post(
+        f"/api/v1/itens_almoxarifado/{item_id}/movimentacao",
+        headers=coordinator_headers,
+        json={"tipo": "entrada", "quantidade": 0},
+    ).status_code == 422

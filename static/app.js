@@ -769,6 +769,7 @@ function makeTable(rows, config, actions = false, relationshipLabels = {}, inter
               ${columns.map((name) => `<td class="${name === config.primary ? "cell-primary" : ""}">${interactive ? filterableCell(config, row, name, relationshipLabels) : renderCell(row[name], name, relationshipLabels)}</td>`).join("")}
               ${actions ? `<td><div class="row-actions">
                 ${canWrite(currentResource, "update") ? `<button class="row-action" type="button" data-row-action="edit" data-id="${escapeHtml(row[config.id])}">Editar</button>` : `<button class="row-action" type="button" data-row-action="view" data-id="${escapeHtml(row[config.id])}">Ver</button>`}
+                ${currentResource === "itens_almoxarifado" && canWrite(currentResource, "update") ? `<button class="row-action" type="button" data-row-action="stock" data-id="${escapeHtml(row[config.id])}">Movimentar</button>` : ""}
                 ${canWrite(currentResource, "delete") ? `<button class="row-action danger" type="button" data-row-action="delete" data-id="${escapeHtml(row[config.id])}">Excluir</button>` : ""}
               </div></td>` : ""}
             </tr>
@@ -1261,6 +1262,15 @@ async function handleRowAction(action, id) {
     }
     return;
   }
+  if (action === "stock") {
+    if (key !== "itens_almoxarifado" || !canWrite(key, "update")) return;
+    try {
+      openStockMovementForm(await request(`/${key}/${encodeURIComponent(id)}`));
+    } catch (error) {
+      showToast(error.message, true);
+    }
+    return;
+  }
   if (action === "view" || action === "edit") {
     if (action === "edit" && !canWrite(key, "update")) return;
     try {
@@ -1458,6 +1468,61 @@ function showRecordDetails(record, config, relationshipLabels = {}) {
   root.querySelectorAll("[data-close-modal]").forEach((button) => button.addEventListener("click", closeModal));
   root.querySelector("[data-modal-backdrop]").addEventListener("click", (event) => {
     if (event.target === event.currentTarget) closeModal();
+  });
+}
+
+function openStockMovementForm(item) {
+  const root = document.querySelector("#modal-root");
+  const unit = item.unidade_medida || "UN";
+  root.innerHTML = `
+    <div class="modal-backdrop" data-modal-backdrop>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <header class="modal-header"><div><span class="eyebrow">MOVIMENTAR ESTOQUE</span><h2 id="modal-title">${escapeHtml(item.nome_ferramenta)}</h2><p>Quantidade atual: ${escapeHtml(String(item.quantidade_atual))} ${escapeHtml(unit)}</p></div><button class="icon-button" type="button" data-close-modal aria-label="Fechar">×</button></header>
+        <form class="modal-form" id="stock-form" novalidate>
+          <div class="form-grid">
+            <label class="field"><span class="field-label">Tipo *</span>
+              <select class="select" name="tipo" required>
+                <option value="entrada">Entrada (acrescentar)</option>
+                <option value="saida">Saída (retirar)</option>
+              </select>
+            </label>
+            <label class="field"><span class="field-label">Quantidade *</span>
+              <input class="input" name="quantidade" type="number" min="1" step="1" required value="1">
+            </label>
+          </div>
+          <div class="modal-actions">
+            <button class="button button-secondary" type="button" data-close-modal>Cancelar</button>
+            <button class="button button-primary" type="submit">Confirmar</button>
+          </div>
+        </form>
+      </section>
+    </div>`;
+  root.querySelectorAll("[data-close-modal]").forEach((button) => button.addEventListener("click", closeModal));
+  root.querySelector("[data-modal-backdrop]").addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) closeModal();
+  });
+  root.querySelector("#stock-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const quantity = Number.parseInt(form.quantidade.value, 10);
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      showToast("Informe uma quantidade maior que zero.", true);
+      return;
+    }
+    const submit = form.querySelector("[type=submit]");
+    submit.disabled = true;
+    try {
+      const updated = await request(`/itens_almoxarifado/${encodeURIComponent(item.id_ferramenta)}/movimentacao`, {
+        method: "POST",
+        body: { tipo: form.tipo.value, quantidade: quantity },
+      });
+      closeModal();
+      showToast(`Estoque atualizado: ${updated.quantidade_atual} ${unit}.`);
+      await refreshCurrentResource();
+    } catch (error) {
+      submit.disabled = false;
+      showToast(error.message, true);
+    }
   });
 }
 
