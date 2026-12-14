@@ -7,8 +7,9 @@
     <meta name="description" content="THAF — gestão de oficina, estoque e manutenção.">
     <title>THAF | Gestão de oficina</title>
     <link rel="icon" href="/favicon.svg?v=11" type="image/svg+xml">
-    <link rel="stylesheet" href="/styles.css?v=11">
-    <script src="/app.js?v=11" defer></script>
+    <script src="/theme.js?v=12"></script>
+    <link rel="stylesheet" href="/styles.css?v=12">
+    <script src="/app.js?v=12" defer></script>
   </head>
   <body>
     <div id="intro-screen" class="intro-screen" role="presentation" aria-hidden="true">
@@ -24,7 +25,7 @@
         <div class="intro-bar"><span></span></div>
       </div>
     </div>
-    <script src="/intro.js?v=11"></script>
+    <script src="/intro.js?v=12"></script>
     <div id="auth-screen" class="auth-screen">
       <section class="auth-aside">
         <a class="brand brand-light" href="/" aria-label="THAF início">
@@ -41,6 +42,7 @@
         <div class="auth-aside-footer">Organização que faz a diferença.</div>
       </section>
       <section class="auth-main">
+        <button type="button" class="theme-toggle auth-theme-toggle" data-theme-toggle aria-label="Ativar modo escuro"><svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg><svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
         <div class="auth-mobile-brand brand">
           <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><polygon class="brand-mark-shape" points="24,4 41.3,14 41.3,34 24,44 6.7,34 6.7,14"/><path class="brand-mark-letter" d="M14.5 15.5h19v5.5h-6.75v13.5h-5.5V21H14.5z"/></svg>
           <span class="brand-word">THAF<small>MANUTENÇÃO</small></span>
@@ -62,7 +64,7 @@
               Entrar
             </button>
           </form>
-          <button id="bootstrap-toggle" type="button" class="text-button">
+          <button id="bootstrap-toggle" type="button" class="text-button is-hidden">
             Configurar primeiro coordenador
           </button>
           <p class="auth-footnote">Acesso protegido · THAF</p>
@@ -98,6 +100,7 @@
           <div class="topbar-user">
             <span class="online-dot"></span>
             <div class="topbar-user-copy"><strong id="user-name">Usuário</strong><span id="user-role">Perfil</span></div>
+            <button type="button" class="theme-toggle" data-theme-toggle aria-label="Ativar modo escuro"><svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg><svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
             <span id="user-avatar" class="avatar">U</span>
             <button id="logout-button" class="logout-button" type="button">Sair</button>
           </div>
