@@ -367,6 +367,24 @@ async function saveBrowserCredentials(email, password) {
   }
 }
 
+let bootstrapAvailable = false;
+
+async function checkBootstrapAvailable() {
+  try {
+    const status = await request("/auth/bootstrap/status", { auth: false });
+    bootstrapAvailable = Boolean(status?.disponivel);
+  } catch {
+    bootstrapAvailable = false;
+  }
+  updateBootstrapToggle();
+}
+
+function updateBootstrapToggle() {
+  // O atalho só aparece enquanto o sistema ainda não tem coordenador.
+  const visible = bootstrapAvailable || authMode === "bootstrap" || authMode === "mfa";
+  document.querySelector("#bootstrap-toggle").classList.toggle("is-hidden", !visible);
+}
+
 function setAuthMode(mode) {
   authMode = mode;
   const isBootstrap = mode === "bootstrap";
@@ -376,6 +394,7 @@ function setAuthMode(mode) {
   document.querySelector("#bootstrap-toggle").textContent = isBootstrap
     ? "Voltar para entrar"
     : isMfa ? "Voltar para entrar" : "Configurar primeiro coordenador";
+  updateBootstrapToggle();
   document.querySelectorAll(".auth-tab").forEach((tab) => {
     tab.classList.toggle("is-active", tab.dataset.authMode === mode);
   });
@@ -1761,4 +1780,5 @@ async function restoreSession() {
 }
 
 setAuthMode("login");
+checkBootstrapAvailable();
 restoreSession();

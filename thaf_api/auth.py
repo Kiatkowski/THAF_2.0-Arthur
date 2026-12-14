@@ -313,6 +313,12 @@ def bootstrap(
     )
 
 
+@router.get("/bootstrap/status")
+def bootstrap_status(session: Session = Depends(get_session)):
+    """Informa se a configuração do primeiro coordenador ainda está disponível."""
+    return {"disponivel": bool(_bootstrap_token) and not _coordinator_exists(session)}
+
+
 @router.get("/turmas", response_model=list[TurmaOption])
 def list_turmas(session: Session = Depends(get_session)):
     """Lista pública das turmas para a seleção no cadastro."""

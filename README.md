@@ -80,7 +80,12 @@ O cadastro público cria contas de aluno e exige o domínio
 mensagem de orientação. Para o primeiro acesso administrativo,
 selecione **Configurar primeiro coordenador** na tela de login e informe o
 token de uso único exibido no log do servidor quando ainda não existe um
-coordenador.
+coordenador. Esse atalho só aparece na tela de login enquanto o sistema não tem
+coordenador; depois disso ele some (`GET /api/v1/auth/bootstrap/status`).
+
+O botão de lua/sol no topo (e no canto da tela de login) alterna entre os modos
+claro e escuro. A escolha fica salva no navegador; sem escolha salva, o sistema
+segue o tema do dispositivo.
 
 Após um login ou cadastro bem-sucedido, navegadores compatíveis podem oferecer
 salvar a credencial no gerenciador de senhas do próprio navegador. A aplicação

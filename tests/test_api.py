@@ -41,6 +41,16 @@ def create_coordinator(client):
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
+def test_bootstrap_status_hides_first_coordinator_setup_once_created(client):
+    status = client.get("/api/v1/auth/bootstrap/status")
+    assert status.status_code == 200
+    assert status.json() == {"disponivel": True}
+
+    create_coordinator(client)
+
+    assert client.get("/api/v1/auth/bootstrap/status").json() == {"disponivel": False}
+
+
 def test_bootstrap_rejects_an_invalid_generated_token(client):
     response = client.post(
         "/api/v1/auth/bootstrap",
