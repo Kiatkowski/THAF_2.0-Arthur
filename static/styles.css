@@ -623,3 +623,15 @@ a { color: inherit; }
 @media (max-width: 760px) {
   [data-theme="dark"] .auth-main { background: linear-gradient(180deg, #101a33, var(--surface) 34%); }
 }
+
+/* Alternância de tema no menu lateral, com texto, sempre à vista */
+.sidebar-theme { display: flex; width: 100%; align-items: center; gap: 10px; margin-bottom: 10px; padding: 11px 12px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 11px; background: rgba(255, 255, 255, .06); color: #fff; font-size: 12px; font-weight: 700; text-align: left; transition: background .15s; }
+.sidebar-theme:hover { background: rgba(255, 255, 255, .12); }
+.sidebar-theme .theme-icon { color: #8fb0ff; }
+.theme-label-light { display: none; }
+[data-theme="dark"] .theme-label-dark { display: none; }
+[data-theme="dark"] .theme-label-light { display: inline; }
+.theme-switch { position: relative; width: 34px; height: 19px; margin-left: auto; flex: 0 0 auto; border-radius: 99px; background: rgba(255, 255, 255, .22); transition: background .15s; }
+.theme-switch::after { position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: transform .15s; content: ""; }
+[data-theme="dark"] .theme-switch { background: #5b80f0; }
+[data-theme="dark"] .theme-switch::after { transform: translateX(15px); }
