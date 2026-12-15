@@ -21,7 +21,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, String, Text, create_engine, func
+from sqlalchemy import DateTime, String, Text, create_engine, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from thaf_api.core.database import normalize_database_url
@@ -86,6 +86,40 @@ def _garantir_schema() -> None:
         return
     _MirrorBase.metadata.create_all(bind=_engine)
     _schema_pronto = True
+
+
+def verificar_espelhamento_no_startup() -> None:
+    """Loga, na subida do servidor, o estado do espelhamento de login.
+
+    Torna visível no log do Railway se a variável foi encontrada e se a conexão
+    com o segundo banco funciona, para facilitar o diagnóstico. Nunca derruba a
+    aplicação: qualquer erro é apenas registrado.
+    """
+    if LOGIN_LOG_DATABASE_URL is None:
+        logger.info(
+            "Espelhamento de login DESATIVADO: variável LOGIN_LOG_DATABASE_URL "
+            "não encontrada."
+        )
+        return
+    try:
+        url = normalize_database_url(LOGIN_LOG_DATABASE_URL)
+        factory = _get_session_factory()
+        assert factory is not None
+        _garantir_schema()
+        with factory() as sessao:
+            sessao.execute(text("SELECT 1"))
+        logger.info(
+            "Espelhamento de login ATIVADO: conectado ao segundo banco %s "
+            "e tabela registros_login pronta.",
+            url.render_as_string(hide_password=True),
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "Espelhamento de login FALHOU ao conectar no segundo banco. A variável "
+            "existe, mas a conexão não funcionou (verifique senha, host, porta, "
+            "sslmode e se o Aiven aceita conexões do Railway). O login continua "
+            "funcionando normalmente; apenas o registro no segundo banco não ocorre."
+        )
 
 
 def espelhar_tentativa_login(

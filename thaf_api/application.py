@@ -15,6 +15,7 @@ from thaf_api.core.database import SessionLocal, normalize_database_url
 from thaf_api.core.initialization import initialize_database
 from thaf_api.dashboard import router as dashboard_router
 from thaf_api.inventory import router as inventory_router
+from thaf_api.login_mirror import verificar_espelhamento_no_startup
 from thaf_api.photos import router as photos_router
 from thaf_api.resources import RESOURCES, make_resource_router, reference_router
 from thaf_api.security import get_session
@@ -125,6 +126,7 @@ async def lifespan(_app: FastAPI):
     )
     with SessionLocal() as session:
         initialize_bootstrap_token(session)
+    verificar_espelhamento_no_startup()
     yield
 
 
