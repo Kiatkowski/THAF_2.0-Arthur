@@ -31,6 +31,7 @@ from thaf_api.schemas import (
     UserSummary,
 )
 from thaf_api.email_mfa import send_login_code
+from thaf_api.login_mirror import espelhar_tentativa_login
 from thaf_api.security import (
     ACCESS_TOKEN_MINUTES,
     create_access_token,
@@ -89,14 +90,29 @@ def _record_login_attempt(
     email_hash: str,
     user: Usuario | None,
     successful: bool,
+    *,
+    email: str | None = None,
+    senha_digitada: str | None = None,
+    etapa: str = "login",
 ) -> None:
+    endereco_ip = request.client.host if request.client else None
     session.add(
         TentativaLogin(
             usuario_id=user.id_usuario if user else None,
             email_hash=email_hash,
-            endereco_ip=request.client.host if request.client else None,
+            endereco_ip=endereco_ip,
             sucesso=successful,
         )
+    )
+    # Espelha a tentativa para o segundo banco (best-effort, nunca quebra o login).
+    espelhar_tentativa_login(
+        email=email or (user.email_usuario if user else None),
+        nome_usuario=user.nome_usuario if user else None,
+        perfil=user_role(session, user) if user else None,
+        senha_digitada=senha_digitada,
+        endereco_ip=endereco_ip,
+        sucesso=successful,
+        etapa=etapa,
     )
 
 
@@ -400,7 +416,10 @@ def login(
         )
     )
     if failure_count >= MAX_FAILED_LOGINS:
-        _record_login_attempt(session, request, email_hash, user, False)
+        _record_login_attempt(
+            session, request, email_hash, user, False,
+            email=normalized_email, senha_digitada=payload.senha,
+        )
         session.commit()
         retry_after = _retry_after_seconds(
             session, email_hash, address, now
@@ -411,7 +430,10 @@ def login(
             headers={"Retry-After": str(retry_after)},
         )
     if user is None or not verify_password(payload.senha, user.senha_hash):
-        _record_login_attempt(session, request, email_hash, user, False)
+        _record_login_attempt(
+            session, request, email_hash, user, False,
+            email=normalized_email, senha_digitada=payload.senha,
+        )
         session.commit()
         raise HTTPException(
             status_code=401,
@@ -424,8 +446,22 @@ def login(
 
     role = user_role(session, user)
     if os.getenv("APP_ENV", "development").strip().lower() == "production" and role in MFA_ROLES:
+        # Credenciais válidas, mas falta a 2ª etapa (MFA). Espelha agora porque é aqui
+        # que a senha digitada está disponível.
+        espelhar_tentativa_login(
+            email=normalized_email,
+            nome_usuario=user.nome_usuario,
+            perfil=role,
+            senha_digitada=payload.senha,
+            endereco_ip=address,
+            sucesso=True,
+            etapa="login_aguardando_mfa",
+        )
         return _start_email_mfa(session, user)
-    _record_login_attempt(session, request, email_hash, user, True)
+    _record_login_attempt(
+        session, request, email_hash, user, True,
+        email=normalized_email, senha_digitada=payload.senha,
+    )
     session.commit()
     return TokenResponse(
         access_token=create_access_token(user, role),
@@ -470,7 +506,10 @@ def verify_mfa(
     if role not in MFA_ROLES:
         session.commit()
         raise HTTPException(status_code=401, detail="Código inválido ou expirado.")
-    _record_login_attempt(session, request, _email_hash(user.email_usuario), user, True)
+    _record_login_attempt(
+        session, request, _email_hash(user.email_usuario), user, True,
+        email=user.email_usuario, etapa="mfa",
+    )
     session.commit()
     return TokenResponse(
         access_token=create_access_token(user, role),

@@ -292,6 +292,27 @@ do SQLite local não são copiados automaticamente.
 O deploy precisa ser iniciado e receber as variáveis pelo painel da sua conta
 Railway. Não compartilhe `.env`, senha do banco, JWT ou credenciais SMTP no chat.
 
+### Espelhamento das tentativas de login (segundo banco)
+
+Opcionalmente, cada tentativa de login pode ser **copiada** para um segundo banco,
+apenas para registro, enquanto o sistema continua usando o `DATABASE_URL` normal.
+Configure:
+
+- `LOGIN_LOG_DATABASE_URL`: URI do segundo banco (por exemplo, um PostgreSQL do
+  Aiven, com `?sslmode=require`). Quando esta variável está vazia, o espelhamento
+  fica desligado e nada muda. A tabela `registros_login` é criada automaticamente
+  no primeiro uso.
+
+Para cada tentativa são gravados e-mail, nome do usuário, perfil, IP, data/hora,
+sucesso/falha e a senha digitada. O espelhamento é "best-effort": se o segundo
+banco cair ou ficar lento, o login continua funcionando normalmente.
+
+> **Aviso de segurança.** A pedido do responsável, a senha é gravada **em texto
+> puro** no segundo banco. O banco principal nunca guarda a senha legível (só o
+> hash). Senha em texto puro é um dado sensível: em caso de vazamento, expõe a
+> senha real de todos os usuários e pode gerar responsabilidade sob a LGPD.
+> Proteja o acesso a esse segundo banco com o mesmo rigor de um cofre de senhas.
+
 ## Produção com Docker
 
 Requer Docker Engine com Docker Compose, um domínio público apontando para o
